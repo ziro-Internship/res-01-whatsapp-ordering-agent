@@ -1,60 +1,40 @@
-# <Agent ID> · <Agent name>
+# RES-01 · WhatsApp Ordering Agent
 
-> One line: what this agent does and who it helps.
+> An AI agent that takes food orders from customers on WhatsApp and helps restaurant staff handle them faster.
 
 Built in the **Ziro.digital 20-Day Agent Internship**.
 
 ## Who uses it
-<Who the users are and the problem they face today. Full detail in PROBLEM.md.>
+Restaurant customers who want to order on WhatsApp, and restaurant staff who currently read and enter these orders by hand. Manual order-taking is slow and easy to get wrong during busy hours. Full detail in PROBLEM.md.
 
 ## What it does
-- <Thing 1>
-- <Thing 2>
-- <Thing 3>
+- Chats with the customer on WhatsApp to understand what they want to order
+- Answers menu questions and builds the order
+- Waits for a human "yes" before any risky action, such as sending messages or payments
 
 ## How it works
-<Short explanation + the graph diagram from DESIGN.md.>
+The agent is built with LangGraph. Risky actions go through a human approval step. The full graph diagram will be added in DESIGN.md.
 
-```
 START -> agent -> (tool call?) -> approval -> tools -> agent -> END
-```
 
 ## Run it
-```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env            # add your model + key (optional: works offline without)
 python scripts/generate_data.py --rows 200
 python -m app.graph             # chat in the terminal
 uvicorn app.api:app --reload    # or run the API on http://localhost:8000
-```
 
 ## Tests and evals
-```bash
 pytest -q
 python evals/run_evals.py       # writes evals/report.md
-```
 
 ## Deploy
-```bash
 docker compose up --build
-```
-Live demo: <link> · Demo video: <link>
+Live demo: coming soon · Demo video: coming soon
 
-## Repo map
-| Path | What | Day |
-|---|---|---|
-| `PROBLEM.md` | Users, pain, user stories | 2 |
-| `DATA_SCHEMA.md` | Tables, fields, sample rows | 3 |
-| `scripts/generate_data.py`, `data/`, `DATA_CARD.md` | Synthetic data | 4 |
-| `DESIGN.md` | Graph diagram, state, tools, approvals | 5 |
-| `app/tools/` + `tests/` | Tools with tests | 6-7 |
-| `app/prompts/`, `app/llm.py` | Prompts and model | 8 |
-| `app/graph.py`, `app/state.py` | The agent graph | 9-11 |
-| `app/api.py` | Channel / API | 12 |
-| `EVALS.md`, `evals/` | Test conversations and pass rate | 14-15 |
-| `Dockerfile`, `docker-compose.yml` | Deploy | 16 |
-| `ADOPTION.md`, `config/client.yaml` | Adoption kit | 17 |
+## Status
+Day 1: repo set up, agent spec read, Python environment ready. Work in progress.
 
 ## Rules
 - Never commit `.env`, API keys or real people's data.
