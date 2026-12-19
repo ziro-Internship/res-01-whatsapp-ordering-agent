@@ -1,51 +1,58 @@
-# Problem & Users (Day 2)
+# Problem & Users – Day 2
 
-## Who uses this agent
+## Who uses this agent?
 
-Our WhatsApp Ordering Agent is designed for small and medium-sized restaurants that receive food orders through WhatsApp.
+Our WhatsApp Ordering Agent is designed for small and medium-sized restaurants and cloud kitchens that receive food orders through WhatsApp and online food delivery platforms.
 
 The main users are:
 
-1. **Restaurant Customers:** People who want to order food easily through WhatsApp without making phone calls.
-2. **Restaurant Owners:** People who manage restaurant operations and want to handle customer orders efficiently.
-3. **Restaurant Staff:** Employees who prepare food, serve customers, and manage incoming orders.
+1. **Restaurant Owners:** Owners who manage restaurant operations, handle customer orders, monitor payments, and want to reduce manual work and high food aggregator commissions.
 
-The system is designed to be simple and user-friendly because most customers are already familiar with WhatsApp.
+2. **Restaurant and Cloud Kitchen Staff:** Employees who prepare food, manage incoming orders, check item availability, and coordinate order preparation and delivery.
+
+3. **Customers:** People who want to view menus, check food prices, place orders, and receive order updates conveniently through WhatsApp.
+
+The agent aims to provide a simple ordering experience through WhatsApp, which is already familiar to many customers.
 
 ## Their pain today
 
-Many restaurant owners and staff face difficulties managing customer orders during busy hours.
+Restaurants and cloud kitchens face several challenges while managing customer orders, especially during busy hours.
 
-- **Too many orders:** Restaurant staff may receive multiple customer orders at the same time.
-- **Missed calls:** Staff are busy preparing food and serving customers, so they may not answer incoming calls.
-- **Delayed replies:** Customers sometimes wait a long time for menu details, prices, and order confirmations.
-- **Manual order management:** Staff need to read messages and manually understand food items and quantities.
-- **Customer inconvenience:** Customers prefer sending a simple WhatsApp message instead of calling the restaurant.
+- **High aggregator commissions:** Restaurants may lose a portion of their revenue through commissions charged by online food delivery platforms.
+- **Manual WhatsApp handling:** Staff must read customer messages, reply to enquiries, and manually record food orders.
+- **Missed customer messages:** During busy hours, staff may miss calls or WhatsApp messages while preparing food and serving customers.
+- **Wrong order details:** Misunderstanding food items, quantities, or special instructions can result in incorrect orders.
+- **Payment confirmation problems:** Staff may need to manually check payment messages and transaction confirmations, which can cause delays or confusion.
+- **Delayed customer responses:** Customers may wait for menu details, prices, availability information, and order confirmations.
 
-For example, a customer may simply send: "I want to parcel two chicken biryanis."
+For example, a customer may send a WhatsApp message:
 
-Our agent aims to make this ordering process easier through AI-powered WhatsApp conversations.
+"I want to parcel two chicken biryanis."
+
+Restaurant staff must understand the item and quantity, check availability, confirm the order, and verify payment details.
+
+Our WhatsApp Ordering Agent aims to simplify these steps by understanding customer messages and helping restaurants manage their ordering workflow more efficiently.
 
 ## User stories
 
-1. As a customer, I want to view the restaurant menu through WhatsApp so that I can choose food easily.
+1. **Customer – View Menu:** As a customer, I want to view the restaurant menu and prices through WhatsApp so that I can choose food items easily.
 
-2. As a customer, I want to ask about food items and prices so that I can make better ordering decisions.
+2. **Customer – Place an Order:** As a customer, I want to send my food items and quantities in a simple WhatsApp message so that I can place an order without making a phone call.
 
-3. As a customer, I want the agent to understand my food items and quantities so that I don't need to explain my order repeatedly.
+3. **Restaurant Staff – Manage Orders:** As a restaurant staff member, I want the agent to extract food items, quantities, and special instructions from customer messages so that I can reduce manual order-entry mistakes.
 
-4. As a restaurant staff member, I want to receive structured customer order details so that I can manage orders more easily.
+4. **Restaurant Staff – Check Availability:** As a restaurant staff member, I want the agent to check item availability and inform customers when an item is unavailable so that customers can choose an alternative.
 
-5. As a restaurant owner, I want to manage incoming customer orders efficiently so that I can reduce manual work and improve customer service.
+5. **Restaurant Owner – Track Orders and Payments:** As a restaurant owner, I want to review customer orders and their payment confirmation status so that I can manage orders and reduce payment-related confusion.
 
 ## What success looks like
 
-We will measure the success of our WhatsApp Ordering Agent using the following goals:
+We will evaluate the WhatsApp Ordering Agent using the following measurable targets during testing:
 
-- Reduce the time customers wait for initial responses.
-- Improve the accuracy of food items and quantities captured from messages.
-- Reduce missed customer enquiries during busy hours.
-- Make menu and price information easier to access.
-- Reduce repetitive manual work for restaurant staff.
+- Respond to common customer enquiries within 10 seconds.
+- Achieve at least 95% accuracy when extracting food items and quantities from test messages.
+- Correctly identify unavailable menu items and ask customers how they want to proceed.
+- Reduce manual order-entry time by at least 30% during test scenarios.
+- Clearly record order and payment confirmation statuses for review.
 
-These are project goals. We will measure actual improvements during testing rather than assume they have already been achieved.
+These are proposed project targets. Actual performance will be measured through testing and evaluation.
