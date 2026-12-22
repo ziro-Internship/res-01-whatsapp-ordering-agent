@@ -29,3 +29,13 @@ def test_risky_tool_waits_for_approval():
 def test_plain_question_gets_an_answer():
     out = run(build_graph(OfflineLLM()), "t3", "hello")
     assert out["messages"][-1].content
+
+def test_graph_stores_structured_response():
+    out = run(build_graph(OfflineLLM()), "t4", "find Hyderabad")
+
+    response = out["assistant_response"]
+
+    assert response["intent"] == "lookup_record"
+    assert response["tool_name"] == "lookup_record"
+    assert response["requires_approval"] is False
+    assert response["message"]

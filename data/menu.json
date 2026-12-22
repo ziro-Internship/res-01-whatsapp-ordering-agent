@@ -1,0 +1,32 @@
+
+{
+  "restaurant_id": "R001",
+  "restaurant_name": "Tasty Bites",
+  "currency": "INR",
+  "menu": [
+    {
+      "item_id": "M001",
+      "item_name": "Chicken Biryani",
+      "category": "Biryani",
+      "price": 160.00,
+      "is_active": true,
+      "stock_count": 20
+    },
+    {
+      "item_id": "M002",
+      "item_name": "Veg Biryani",
+      "category": "Biryani",
+      "price": 120.00,
+      "is_active": true,
+      "stock_count": 15
+    },
+    {
+      "item_id": "M003",
+      "item_name": "Paneer Fried Rice",
+      "category": "Rice",
+      "price": 140.00,
+      "is_active": true,
+      "stock_count": 0
+    }
+  ]
+}

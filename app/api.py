@@ -1,12 +1,15 @@
-"""HTTP API for your agent (Day 12). Run: uvicorn app.api:app --reload"""
+
+"""HTTP API for the WhatsApp Ordering Agent."""
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
+
+load_dotenv()
 
 from app.graph import build_graph
 
-load_dotenv()
 app = FastAPI(title="Agent API")
 graph = build_graph()
 
@@ -28,17 +31,55 @@ def health():
 
 @app.post("/chat")
 def chat(body: ChatIn):
-    out = graph.invoke({"messages": [HumanMessage(content=body.message)]}, {"configurable": {"thread_id": body.thread_id}})
-    return {"reply": out["messages"][-1].content, "pending_action": out.get("pending_action")}
+    config = {"configurable": {"thread_id": body.thread_id}}
+
+    out = graph.invoke(
+        {"messages": [HumanMessage(content=body.message)]},
+        config,
+    )
+
+    return {
+        "reply": out["messages"][-1].content,
+        "pending_action": out.get("pending_action"),
+    }
 
 
 @app.post("/approve")
 def approve(body: ApproveIn):
     config = {"configurable": {"thread_id": body.thread_id}}
+
     if not body.approve:
-        graph.update_state(config, {"pending_action": None})
-        return {"reply": "Okay, I won't do that.", "pending_action": None}
-    # Run the waiting tool call, then let the agent answer.
-    graph.update_state(config, {"approved": True}, as_node="agent")
+        graph.update_state(
+            config,
+            {"pending_action": None, "approved": False},
+        )
+        return {
+            "reply": "Okay, I won't do that.",
+            "pending_action": None,
+        }
+
+    graph.update_state(
+        config,
+        {"approved": True},
+        as_node="agent",
+    )
+
     out = graph.invoke(None, config)
-    return {"reply": out["messages"][-1].content, "pending_action": out.get("pending_action")}
+
+    # Return the actual tool result instead of the LLM's rewritten reply.
+    tool_messages = [
+        message
+        for message in out["messages"]
+        if isinstance(message, ToolMessage)
+    ]
+
+    reply = (
+        tool_messages[-1].content
+        if tool_messages
+        else out["messages"][-1].content
+    )
+
+    return {
+        "reply": reply,
+        "pending_action": out.get("pending_action"),
+    }

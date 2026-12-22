@@ -1,8 +1,8 @@
 
 """Picks the language model (Day 8).
 
-With LLM_MODEL set, the real model is used.
-Without it, OfflineLLM runs for local testing.
+With LLM_MODEL set, a configured LangChain chat model is used.
+Without it, OfflineLLM provides local testing without an API key.
 """
 
 import os
@@ -18,9 +18,10 @@ from langchain_core.messages import (
 
 
 class OfflineLLM:
-    """Rule-based stand-in for an LLM."""
+    """Rule-based stand-in for an LLM during local testing."""
 
-    def bind_tools(self, _tools):
+    def bind_tools(self, tools):
+        self.tools = tools
         return self
 
     def with_structured_output(self, schema):
@@ -28,44 +29,8 @@ class OfflineLLM:
 
         class OfflineStructuredOutput:
             def invoke(self, messages):
-                last = messages[-1]
-                text = last.content if isinstance(last, HumanMessage) else ""
-                text = text if isinstance(text, str) else str(text)
-
-                found = re.search(
-                    r"(?:find|look ?up|search)\s+(.+)",
-                    text,
-                    re.I,
-                )
-
-                if found:
-                    return schema(
-                        intent="lookup_record",
-                        message="I will look up the requested records.",
-                        requires_approval=False,
-                        tool_name="lookup_record",
-                    )
-
-                sent = re.search(
-                    r"(?:send|message)\s+(\w+)\s*[:,-]\s*(.+)",
-                    text,
-                    re.I,
-                )
-
-                if sent:
-                    return schema(
-                        intent="send_message",
-                        message="This message requires human approval.",
-                        requires_approval=True,
-                        tool_name="send_message",
-                    )
-
-                return schema(
-                    intent="general_question",
-                    message="I can help with restaurant-related questions.",
-                    requires_approval=False,
-                    tool_name=None,
-                )
+                text = _last_human_text(messages)
+                return schema(**_structured_response(text))
 
         return OfflineStructuredOutput()
 
@@ -77,21 +42,9 @@ class OfflineLLM:
                 content=f"Here is what I found: {last.content}"
             )
 
-        text = last.content if isinstance(last, HumanMessage) else ""
-        text = text if isinstance(text, str) else str(text)
+        text = _last_human_text(messages)
 
-        found = re.search(
-            r"(?:find|look ?up|search)\s+(.+)",
-            text,
-            re.I,
-        )
-
-        if found:
-            return _call(
-                "lookup_record",
-                {"query": found.group(1).strip(" .?!")},
-            )
-
+        # Detect demo message requests.
         sent = re.search(
             r"(?:send|message)\s+(\w+)\s*[:,-]\s*(.+)",
             text,
@@ -107,12 +60,120 @@ class OfflineLLM:
                 },
             )
 
+        # Detect customer record lookup requests.
+        if re.search(r"\b(find|look up)\b", text, re.I):
+            query = re.sub(
+                r".*?\b(?:find|look up)\b\s*",
+                "",
+                text,
+                flags=re.I,
+            ).strip(" .?!")
+
+            return _call("lookup_record", {"query": query})
+
+        # Detect menu search requests.
+        menu_search = re.search(
+            r"\b(?:search\s+menu|search|menu)\s+(.+)",
+            text,
+            re.I,
+        )
+
+        if menu_search:
+            query = menu_search.group(1).strip(" .?!")
+            return _call("search_menu", {"query": query})
+
+        # Detect item availability requests.
+        availability = re.search(
+            r"(?:check availability of|check availability for|is)\s+(.+?)(?:\s+available)?[?.!]*$",
+            text,
+            re.I,
+        )
+
+        if availability:
+            return _call(
+                "check_item_availability",
+                {
+                    "item_name": availability.group(1).strip(" .?!")
+                },
+            )
+
+        # Detect subtotal calculation requests.
+        quantity = re.search(
+            r"(\d+)\s+(.+)",
+            text,
+        )
+
+        if quantity and any(
+            word in text.lower()
+            for word in ("calculate", "total", "subtotal")
+        ):
+            return _call(
+                "calculate_order_total",
+                {
+                    "item_name": quantity.group(2).strip(" .?!"),
+                    "quantity": int(quantity.group(1)),
+                },
+            )
+
         return AIMessage(
             content=(
-                "I can look up records ('find <name or city>') "
-                "or send a message ('send <name>: <text>')."
+                "I can help search the restaurant menu, "
+                "check item availability, and calculate subtotals."
             )
         )
+
+
+def _last_human_text(messages) -> str:
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            content = message.content
+            return content if isinstance(content, str) else str(content)
+
+    return ""
+
+
+def _structured_response(text: str) -> dict:
+    """Build a structured response for the offline testing model."""
+
+    patterns = [
+        (r"\b(send|message)\b", "send_message", True),
+        (r"\b(find|look up)\b", "lookup_record", False),
+        (r"\b(search|menu)\b", "search_menu", False),
+        (
+            r"\b(check availability|available|stock)\b",
+            "check_item_availability",
+            False,
+        ),
+        (
+            r"\b(calculate|subtotal|total)\b",
+            "calculate_order_total",
+            False,
+        ),
+    ]
+
+    for pattern, tool_name, requires_approval in patterns:
+        if re.search(pattern, text, re.I):
+            return {
+                "intent": tool_name,
+                "message": f"Request identified: {tool_name}.",
+                "requires_approval": requires_approval,
+                "tool_name": tool_name,
+            }
+
+    if re.search(r"\b(hello|hi|hey)\b", text, re.I):
+        return {
+            "intent": "greeting",
+            "message": "Hello! How can I help with your restaurant order?",
+            "requires_approval": False,
+            "tool_name": None,
+        }
+
+    return {
+        "intent": "general_question",
+        "message": "I can help with restaurant-related questions.",
+        "requires_approval": False,
+        "tool_name": None,
+    }
 
 
 def _call(name: str, args: dict) -> AIMessage:
