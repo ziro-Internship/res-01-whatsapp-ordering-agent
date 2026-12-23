@@ -17,3 +17,6 @@ faker>=30.0
 pyyaml>=6.0
 pytest>=8.0
 httpx>=0.27
+
+# Vector database for RAG
+chromadb>=1.5,<2
