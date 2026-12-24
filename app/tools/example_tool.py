@@ -1,4 +1,3 @@
-
 """Tools for the WhatsApp Restaurant Ordering Agent."""
 
 import json
@@ -24,6 +23,7 @@ def _menu_data() -> dict:
 
 def _find_menu_item(item_name: str) -> dict | None:
     query = item_name.strip().lower()
+
     if not query:
         return None
 
@@ -38,6 +38,7 @@ def _find_menu_item(item_name: str) -> dict | None:
 def lookup_record(query: str) -> str:
     """Find synthetic customer records by name or city. Returns at most 5 matches."""
     q = query.strip().lower()
+
     if not q:
         return "[]"
 
@@ -46,6 +47,7 @@ def lookup_record(query: str) -> str:
         if q in r.get("name", "").lower()
         or q in r.get("city", "").lower()
     ]
+
     return json.dumps(hits[:5], ensure_ascii=False)
 
 
@@ -53,6 +55,7 @@ def lookup_record(query: str) -> str:
 def search_menu(query: str) -> str:
     """Search restaurant menu items by food name or category and return their prices."""
     q = query.strip().lower()
+
     if not q:
         return "Please provide a food name or category."
 
@@ -71,6 +74,9 @@ def search_menu(query: str) -> str:
 @tool
 def check_item_availability(item_name: str) -> str:
     """Check whether an exact menu item is active and has stock available."""
+    if not item_name.strip():
+        return "Please provide a menu item name."
+
     item = _find_menu_item(item_name)
 
     if item is None:
@@ -90,6 +96,13 @@ def check_item_availability(item_name: str) -> str:
 @tool
 def calculate_order_total(item_name: str, quantity: int) -> str:
     """Calculate the subtotal for one menu item using its stored price."""
+
+    if not item_name.strip():
+        return "Please provide a menu item name."
+
+    if isinstance(quantity, bool) or not isinstance(quantity, int):
+        return "Quantity must be a whole number."
+
     if quantity <= 0:
         return "Quantity must be greater than zero."
 
@@ -109,6 +122,7 @@ def calculate_order_total(item_name: str, quantity: int) -> str:
             "Please reduce the quantity."
         )
 
+    # Python performs the calculation, not the LLM.
     total = item["price"] * quantity
 
     return json.dumps(
@@ -126,4 +140,14 @@ def calculate_order_total(item_name: str, quantity: int) -> str:
 @tool
 def send_message(to: str, text: str) -> str:
     """Demo message action. Requires human approval before execution."""
+
+    to = to.strip()
+    text = text.strip()
+
+    if not to:
+        return "Recipient name cannot be empty."
+
+    if not text:
+        return "Message text cannot be empty."
+
     return f"(demo) message to {to}: {text}"

@@ -1,5 +1,8 @@
 import json
 
+import pytest
+from pydantic import ValidationError
+
 from app.tools.example_tool import (
     calculate_order_total,
     check_item_availability,
@@ -11,6 +14,7 @@ from app.tools.example_tool import (
 
 def test_lookup_finds_by_city():
     hits = json.loads(lookup_record.invoke({"query": "Hyderabad"}))
+
     assert hits, "expected at least one record in Hyderabad"
     assert all(h["city"] == "Hyderabad" for h in hits)
     assert len(hits) <= 5
@@ -95,3 +99,30 @@ def test_calculate_order_rejects_quantity_above_stock():
     )
 
     assert "only 20 units" in result.lower()
+
+
+def test_send_message_rejects_empty_recipient():
+    result = send_message.invoke({"to": "  ", "text": "Hello"})
+
+    assert "recipient" in result.lower()
+
+
+def test_send_message_rejects_empty_text():
+    result = send_message.invoke({"to": "Ravi", "text": "  "})
+
+    assert "message text" in result.lower()
+
+
+def test_calculate_order_rejects_empty_item_name():
+    result = calculate_order_total.invoke(
+        {"item_name": "  ", "quantity": 2}
+    )
+
+    assert "menu item name" in result.lower()
+
+
+def test_calculate_order_rejects_decimal_quantity():
+    with pytest.raises(ValidationError):
+        calculate_order_total.invoke(
+            {"item_name": "Chicken Biryani", "quantity": 2.5}
+        )
