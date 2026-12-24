@@ -39,7 +39,6 @@ def build_graph(llm=None, checkpointer=None):
         ]
 
         # After a tool executes, summarize its result.
-        # Do not call structured output again here.
         if isinstance(last_message, ToolMessage):
             reply = model.invoke(conversation)
 
@@ -67,7 +66,7 @@ def build_graph(llm=None, checkpointer=None):
                 "assistant_response": previous_response,
             }
 
-        # Normal user message: ask the model to respond or select a tool.
+        # First, check whether a tool is required.
         reply = model.invoke(conversation)
 
         if isinstance(reply, AIMessage) and reply.tool_calls:
@@ -79,13 +78,21 @@ def build_graph(llm=None, checkpointer=None):
                 "requires_approval": tool_name in NEEDS_APPROVAL,
                 "tool_name": tool_name,
             }
-        else:
-            structured = structured_model.invoke(conversation)
-            assistant_response = structured.model_dump()
+
+            return {
+                "messages": [reply],
+                "assistant_response": assistant_response,
+            }
+
+        # No tool is required. Generate the structured response.
+        structured = structured_model.invoke(conversation)
+
+        # Important: put the structured reply into messages too.
+        final_reply = AIMessage(content=structured.message)
 
         return {
-            "messages": [reply],
-            "assistant_response": assistant_response,
+            "messages": [final_reply],
+            "assistant_response": structured.model_dump(),
         }
 
     def after_agent(state: AgentState):
