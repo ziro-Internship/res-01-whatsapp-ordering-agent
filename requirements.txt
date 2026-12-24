@@ -20,3 +20,4 @@ httpx>=0.27
 
 # Vector database for RAG
 chromadb>=1.5,<2
+tokenizers>=0.13.2,<1
