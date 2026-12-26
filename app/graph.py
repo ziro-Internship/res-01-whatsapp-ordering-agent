@@ -23,11 +23,26 @@ def build_graph(llm=None, checkpointer=None):
     """Build and compile the restaurant ordering agent graph."""
 
     base_model = llm or get_llm()
+
+    # Configure tools before adding retry handling.
     model = base_model.bind_tools(TOOLS)
 
     structured_model = base_model.with_structured_output(
         AssistantResponse
     )
+
+    # Apply retries only when the model supports retry handling.
+    if hasattr(model, "with_retry"):
+        model = model.with_retry(
+            stop_after_attempt=3,
+            wait_exponential_jitter=True,
+        )
+
+    if hasattr(structured_model, "with_retry"):
+        structured_model = structured_model.with_retry(
+            stop_after_attempt=3,
+            wait_exponential_jitter=True,
+        )
 
     def agent(state: AgentState):
         messages = state["messages"]
@@ -53,6 +68,7 @@ def build_graph(llm=None, checkpointer=None):
 
             if isinstance(reply, AIMessage) and reply.tool_calls:
                 tool_name = reply.tool_calls[0]["name"]
+
                 previous_response.update({
                     "intent": tool_name,
                     "tool_name": tool_name,
@@ -87,7 +103,6 @@ def build_graph(llm=None, checkpointer=None):
         # No tool is required. Generate the structured response.
         structured = structured_model.invoke(conversation)
 
-        # Important: put the structured reply into messages too.
         final_reply = AIMessage(content=structured.message)
 
         return {

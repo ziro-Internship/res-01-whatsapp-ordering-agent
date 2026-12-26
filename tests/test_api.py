@@ -1,3 +1,4 @@
+
 from fastapi.testclient import TestClient
 
 from app.api import app
@@ -55,6 +56,7 @@ def test_chat_rejects_blank_thread_id():
 
     assert r.status_code == 422
 
+
 def test_reject_pending_message():
     client.post(
         "/chat",
@@ -75,3 +77,43 @@ def test_reject_pending_message():
     assert r.status_code == 200
     assert r.json()["reply"] == "Okay, I won't do that."
     assert r.json()["pending_action"] is None
+
+
+def test_chat_rejects_missing_message():
+    r = client.post(
+        "/chat",
+        json={"thread_id": "missing-message"},
+    )
+
+    assert r.status_code == 422
+
+
+def test_chat_rejects_long_message():
+    r = client.post(
+        "/chat",
+        json={
+            "thread_id": "long-message",
+            "message": "A" * 4001,
+        },
+    )
+
+    assert r.status_code == 422
+
+
+def test_chat_rejects_long_thread_id():
+    r = client.post(
+        "/chat",
+        json={
+            "thread_id": "A" * 101,
+            "message": "Hello",
+        },
+    )
+
+    assert r.status_code == 422
+
+
+def test_homepage():
+    r = client.get("/")
+
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
