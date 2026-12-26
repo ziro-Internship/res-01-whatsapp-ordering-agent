@@ -1,16 +1,42 @@
+
 """HTTP API for the WhatsApp Ordering Agent."""
+
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from langchain_core.messages import HumanMessage, ToolMessage
+from fastapi.responses import FileResponse
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field, field_validator
 
 load_dotenv()
 
 from app.graph import build_graph
 
-app = FastAPI(title="Agent API")
+app = FastAPI(title="WhatsApp Restaurant Ordering Agent API")
+
+# Initialize the agent graph
 graph = build_graph()
+
+
+def get_reply(messages):
+    """Get the latest non-empty assistant response."""
+    for message in reversed(messages):
+        if isinstance(message, AIMessage) and message.content:
+            return message.content
+
+    for message in reversed(messages):
+        if isinstance(message, ToolMessage) and message.content:
+            return message.content
+
+    return "No response received."
+
+
+# Serve the Web Chat homepage
+@app.get("/")
+def home():
+    html_file = Path(__file__).parent / "static" / "index.html"
+    return FileResponse(html_file)
 
 
 class ChatIn(BaseModel):
@@ -51,9 +77,19 @@ def chat(body: ChatIn):
         config,
     )
 
+    pending_action = out.get("pending_action")
+
+    if pending_action:
+        reply = (
+            "This action needs your approval. "
+            "Please choose Approve or Reject."
+        )
+    else:
+        reply = get_reply(out["messages"])
+
     return {
-        "reply": out["messages"][-1].content,
-        "pending_action": out.get("pending_action"),
+        "reply": reply,
+        "pending_action": pending_action,
     }
 
 
@@ -61,7 +97,7 @@ def chat(body: ChatIn):
 def approve(body: ApproveIn):
     config = {"configurable": {"thread_id": body.thread_id}}
 
-    # Check that an action is actually waiting for approval.
+    # Check for a pending action
     current_state = graph.get_state(config)
     pending_action = current_state.values.get("pending_action")
 
@@ -71,18 +107,22 @@ def approve(body: ApproveIn):
             "pending_action": None,
         }
 
-    # Reject the pending action.
+    # Reject the pending action
     if not body.approve:
         graph.update_state(
             config,
-            {"pending_action": None, "approved": False},
+            {
+                "pending_action": None,
+                "approved": False,
+            },
         )
+
         return {
             "reply": "Okay, I won't do that.",
             "pending_action": None,
         }
 
-    # Approve and continue the graph.
+    # Approve and continue the graph
     graph.update_state(
         config,
         {"approved": True},
@@ -91,7 +131,7 @@ def approve(body: ApproveIn):
 
     out = graph.invoke(None, config)
 
-    # Return the actual tool result.
+    # Return the actual tool result after approval
     tool_messages = [
         message
         for message in out["messages"]
@@ -101,7 +141,7 @@ def approve(body: ApproveIn):
     reply = (
         tool_messages[-1].content
         if tool_messages
-        else out["messages"][-1].content
+        else get_reply(out["messages"])
     )
 
     return {
