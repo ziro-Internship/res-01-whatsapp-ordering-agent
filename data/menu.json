@@ -27,6 +27,38 @@
       "price": 140.00,
       "is_active": true,
       "stock_count": 0
+    },
+    {
+      "item_id": "M004",
+      "item_name": "Onion Raita",
+      "category": "Side Dish",
+      "price": 30.00,
+      "is_active": true,
+      "stock_count": 20
+    },
+    {
+      "item_id": "M005",
+      "item_name": "Mirchi Ka Salan",
+      "category": "Side Dish",
+      "price": 40.00,
+      "is_active": true,
+      "stock_count": 15
+    },
+    {
+      "item_id": "M006",
+      "item_name": "Egg Fry",
+      "category": "Side Dish",
+      "price": 50.00,
+      "is_active": true,
+      "stock_count": 20
+    },
+    {
+      "item_id": "M007",
+      "item_name": "Chicken 65",
+      "category": "Side Dish",
+      "price": 100.00,
+      "is_active": true,
+      "stock_count": 10
     }
   ]
 }
