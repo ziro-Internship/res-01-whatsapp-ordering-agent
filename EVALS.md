@@ -1,14 +1,17 @@
-# Evaluation Report — Day 14
+
+# Evaluation Report — Day 15 (Version 2)
 
 ## Overview
 
-Created 21 scripted test conversations to evaluate the WhatsApp Restaurant Ordering Agent.
+The WhatsApp Restaurant Ordering Agent is evaluated using 21 scripted test conversations.
 
-The evaluations use the local `OfflineLLM` and demo restaurant data to provide repeatable tests without consuming external LLM API requests.
+Day 15 adds Langfuse tracing to the evaluation runner to help monitor agent execution and investigate failures.
+
+The evaluations use the local `OfflineLLM` and demo restaurant data for repeatable testing without consuming external LLM API requests.
 
 ## Test Coverage
 
-The test conversations cover:
+The 21 test conversations cover:
 
 1. Customer lookup by city.
 2. Customer lookup by name.
@@ -23,16 +26,32 @@ The test conversations cover:
 11. Order subtotal calculations.
 12. Invalid quantity handling.
 
+## Langfuse Tracing
+
+Langfuse tracing is integrated into the evaluation runner.
+
+The tracing setup captures:
+
+- LangGraph execution.
+- Agent workflow activity.
+- LLM generation activity when using a supported LLM.
+- Evaluation case metadata.
+- Evaluation session: `day15-evals-v2`.
+
+Real LangGraph and Groq traces were also verified in the Langfuse dashboard.
+
 ## How to Run
 
-In PowerShell, run:
+Activate the virtual environment and run:
 
 ```powershell
-$env:LLM_MODEL = ""
+$env:LLM_MODEL = " "
 python evals/run_evals.py
 ```
 
-## Evaluation Results
+A single space is used intentionally. The `.strip()` in `app/llm.py` converts it to an empty model setting and selects `OfflineLLM`.
+
+## Evaluation Results — Version 2
 
 | Metric | Result |
 |---|---:|
@@ -40,21 +59,27 @@ python evals/run_evals.py
 | Passed | 21 |
 | Failed | 0 |
 | Pass rate | 100% |
+| Langfuse tracing | Enabled |
 
-**Final result: 21/21 tests passed.**
+**Final result: 21/21 tests passed (100%).**
 
 Detailed results are available in `evals/report.md`.
 
 ## Evaluation Files
 
 - `evals/conversations.yaml` — 21 scripted test conversations.
-- `evals/run_evals.py` — Evaluation runner.
-- `evals/report.md` — Generated pass-rate report.
+- `evals/run_evals.py` — Evaluation runner with Langfuse tracing.
+- `evals/report.md` — Generated Version 2 pass-rate report.
+- `app/tracing.py` — Langfuse tracing configuration.
 
 ## Limitations
 
-These results are from the local OfflineLLM, not a live Groq model evaluation. Live model behavior may differ.
+The 21/21 evaluation result was produced using the local OfflineLLM, not a live Groq model.
+
+Live LLM responses may behave differently. Langfuse traces from the live Groq model were separately verified in the dashboard.
 
 ## Conclusion
 
-The 21 scripted evaluation conversations passed successfully. The tests cover the main restaurant assistant workflows, including lookup, menu search, availability, order calculations, and approval-required actions.
+Day 15 successfully added Langfuse tracing to the evaluation workflow.
+
+All 21 scripted evaluation conversations passed, achieving a 100% pass rate. The tracing integration provides visibility into agent execution and helps investigate future evaluation failures.

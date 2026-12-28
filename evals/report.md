@@ -1,6 +1,8 @@
-# Eval report
+# Eval Report v2
 
 Pass rate: **100%** (21/21)
+
+Langfuse tracing: **Enabled**
 
 | Case | Result | Notes |
 |---|---|---|

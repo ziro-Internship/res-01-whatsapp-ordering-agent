@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 load_dotenv()
 
 from app.graph import build_graph
+from app.tracing import get_langfuse_handler
 
 app = FastAPI(title="WhatsApp Restaurant Ordering Agent API")
 
@@ -30,6 +31,16 @@ def get_reply(messages):
             return message.content
 
     return "No response received."
+
+
+def get_invoke_config(config):
+    """Add Langfuse tracing when credentials are configured."""
+    handler = get_langfuse_handler()
+
+    return {
+        **config,
+        "callbacks": [handler] if handler else [],
+    }
 
 
 # Serve the Web Chat homepage
@@ -71,10 +82,11 @@ def health():
 @app.post("/chat")
 def chat(body: ChatIn):
     config = {"configurable": {"thread_id": body.thread_id}}
+    invoke_config = get_invoke_config(config)
 
     out = graph.invoke(
         {"messages": [HumanMessage(content=body.message)]},
-        config,
+        invoke_config,
     )
 
     pending_action = out.get("pending_action")
@@ -122,14 +134,15 @@ def approve(body: ApproveIn):
             "pending_action": None,
         }
 
-    # Approve and continue the graph
+    # Approve and continue the graph with Langfuse tracing
     graph.update_state(
         config,
         {"approved": True},
         as_node="agent",
     )
 
-    out = graph.invoke(None, config)
+    invoke_config = get_invoke_config(config)
+    out = graph.invoke(None, invoke_config)
 
     # Return the actual tool result after approval
     tool_messages = [
