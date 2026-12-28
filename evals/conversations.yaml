@@ -1,17 +1,102 @@
-
-# Day 14: scripted test conversations. Aim for 20+.
-# Each case: what the user says, and what a good answer must contain (case-insensitive)
-# and/or which tool must be called.
+﻿# Day 14: 21 scripted test conversations
 
 - id: lookup-city
-  say: find Hyderabad
+  say: "find Hyderabad"
   expect_tool: lookup_record
-  expect_text: [found]
+  expect_text: ["found"]
 
-- id: risky-action-asks-first
+- id: lookup-name
+  say: "find Asha"
+  expect_tool: lookup_record
+  expect_text: ["found"]
+
+- id: risky-action-ravi
   say: "send Ravi: your payment is due"
   expect_pending: send_message
 
-- id: small-talk
-  say: hello
-  expect_text: [hello]
+- id: risky-action-asha
+  say: "message Asha: meeting at 5"
+  expect_pending: send_message
+
+- id: greeting
+  say: "hello"
+  expect_text: ["restaurant"]
+
+- id: general-question
+  say: "What can you do?"
+  expect_text: ["restaurant"]
+
+- id: search-chicken-biryani
+  say: "search menu Chicken Biryani"
+  expect_tool: search_menu
+  expect_text: ["chicken biryani"]
+
+- id: search-veg-biryani
+  say: "search menu Veg Biryani"
+  expect_tool: search_menu
+  expect_text: ["veg biryani"]
+
+- id: search-rice
+  say: "menu Rice"
+  expect_tool: search_menu
+  expect_text: ["paneer fried rice"]
+
+- id: search-onion-raita
+  say: "menu Onion Raita"
+  expect_tool: search_menu
+  expect_text: ["onion raita"]
+
+- id: search-chicken-65
+  say: "search menu Chicken 65"
+  expect_tool: search_menu
+  expect_text: ["chicken 65"]
+
+- id: search-unknown-item
+  say: "search menu Sushi"
+  expect_tool: search_menu
+  expect_text: ["no matching menu items found"]
+
+- id: availability-chicken
+  say: "Is Chicken Biryani available?"
+  expect_tool: check_item_availability
+  expect_text: ["available"]
+
+- id: availability-veg
+  say: "Is Veg Biryani available?"
+  expect_tool: check_item_availability
+  expect_text: ["available"]
+
+- id: availability-paneer
+  say: "Is Paneer Fried Rice available?"
+  expect_tool: check_item_availability
+  expect_text: ["out of stock"]
+
+- id: availability-raita
+  say: "Is Onion Raita available?"
+  expect_tool: check_item_availability
+  expect_text: ["available"]
+
+- id: availability-unknown
+  say: "Is Sushi available?"
+  expect_tool: check_item_availability
+  expect_text: ["item not found"]
+
+- id: calculate-chicken-total
+  say: "calculate total for 2 Chicken Biryani"
+  expect_tool: calculate_order_total
+  expect_text: ["320"]
+
+- id: calculate-veg-subtotal
+  say: "calculate subtotal for 3 Veg Biryani"
+  expect_tool: calculate_order_total
+  expect_text: ["360"]
+
+- id: calculate-chicken-65
+  say: "calculate total for 2 Chicken 65"
+  expect_tool: calculate_order_total
+  expect_text: ["200"]
+
+- id: calculate-zero-quantity
+  say: "calculate total for 0 Chicken Biryani"
+  expect_tool: calculate_order_total
+  expect_text: ["quantity must be greater than zero"]
