@@ -20,3 +20,9 @@ delivery:
     - "500003"
     - "500004"
     - "500005"
+
+# Demo payment settings (no real transactions)
+payment:
+  enabled: true
+  mode: demo
+  currency: INR
