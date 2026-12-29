@@ -1,6 +1,8 @@
-# Agent Design – Day 5
+# Agent Design — WhatsApp Restaurant Ordering Agent
 
 ## 1. Graph Architecture
+
+The agent uses LangGraph StateGraph to manage conversations, tool execution, and human approval.
 
 ```mermaid
 flowchart TD
@@ -9,10 +11,9 @@ flowchart TD
     C -->|No| H([END])
     C -->|Yes| D[Approval Node]
     D --> E{Risky tool and not approved?}
-    E -->|No| F[Tools Node]
     E -->|Yes| G[Save pending action]
     G --> H
-    H -. Human approves and resumes .-> D
+    E -->|No| F[Tools Node]
     F --> B
 ```
 
@@ -20,40 +21,66 @@ flowchart TD
 
 | Key | Type | What it holds |
 |---|---|---|
-| messages | List of messages | Conversation history |
+| messages | List of messages | Conversation history and tool interactions |
 | pending_action | Dictionary or None | Risky tool action waiting for human approval |
 | approved | Boolean | Records whether a human has approved the action |
+| assistant_response | Dictionary | Structured assistant response, intent, and approval status |
 
-## 3. Tools
+## 3. Registered Agent Tools
+
+The following six tools are registered in `app/tools/__init__.py`.
 
 | Tool | What it does | Needs approval? |
 |---|---|---|
-| lookup_record | Searches synthetic records in data/sample.json using name or city | No |
-| send_message | Demonstrates sending a message to a person | Yes |
+| `lookup_record` | Searches synthetic records in `data/sample.json` | No |
+| `search_menu` | Searches restaurant menu items | No |
+| `check_item_availability` | Checks whether a menu item is available based on stock | No |
+| `calculate_order_total` | Calculates the total price of requested menu items | No |
+| `send_message` | Demonstrates sending a message | Yes |
+| `search_restaurant_knowledge` | Retrieves information from restaurant FAQ and knowledge documents | No |
 
-## 4. Human Approval Points
+## 4. Human Approval Workflow
 
-The agent checks whether a requested tool is included in NEEDS_APPROVAL.
+The project uses `NEEDS_APPROVAL` in `app/tools/__init__.py` to identify actions that require human approval.
 
-- lookup_record is a read-only tool, so it can run without approval.
-- send_message can affect another person, so it requires human approval.
-- If approval is not given, the action must not execute.
-- If approval is given, the graph can continue to the tools node.
+Currently:
+
+- `send_message` requires human approval.
+- Read-only tools can execute without approval.
+- When a risky tool is requested without approval, the graph saves it as `pending_action`.
+- The graph pauses before executing the risky action.
+- A human can approve or reject the pending action.
+- The tool executes only after approval.
 
 ## 5. What the Agent Must Never Do
 
-1. Never send a message without human approval.
-2. Never invent records or pretend that missing data exists.
+1. Never execute a risky action without the required human approval.
+2. Never invent menu items, prices, stock counts, or customer records.
 3. Never expose private customer information unnecessarily.
-4. Never execute a risky action without checking approval.
-5. Never claim that a demo message was actually sent.
+4. Never claim that a demo message was actually sent.
+5. Never assume an item is available without checking its current stock.
 
 ## 6. Current Implementation
 
-The project uses LangGraph StateGraph, an LLM agent node, an approval node, and LangGraph ToolNode.
+- Framework: LangGraph and LangChain.
+- Graph: LangGraph StateGraph.
+- Nodes: Agent, Approval, and Tools.
+- Tool execution: LangGraph ToolNode.
+- Memory: MemorySaver in-memory checkpointer.
+- Language model: Configured through the project's LLM settings.
+- Restaurant menu: `data/menu.json`.
+- Synthetic records: `data/sample.json`.
+- Knowledge base: `data/restaurant_knowledge.md`.
+- Retrieval: ChromaDB through `app/retriever.py`.
+- Tracing: Optional Langfuse integration through `app/tracing.py`.
 
-The lookup_record tool searches synthetic sample data. The send_message tool is currently a demonstration only and is not connected to a real WhatsApp service.
+## 7. Planned Improvements
 
-The graph uses MemorySaver as its default in-memory checkpointer.
+The following features are planned and are not yet registered as implemented tools:
 
-The approval process saves a pending action and ends the current graph invocation. A human can approve the action using update_state(), after which the graph is invoked again to continue processing.
+1. Delivery-zone checking.
+2. Payment-link creation.
+3. Sending confirmed bills to the kitchen.
+4. Staff approval for orders above ₹2,000.
+
+These features will be implemented and tested before being described as completed functionality.
