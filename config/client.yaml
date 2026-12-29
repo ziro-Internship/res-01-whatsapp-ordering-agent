@@ -9,3 +9,14 @@ currency: INR
 # Actions that always need a human "yes" first
 needs_approval:
   - send_message
+
+
+# Demo delivery zones (replace with restaurant-confirmed PIN codes)
+delivery:
+  enabled: true
+  serviceable_pincodes:
+    - "500001"
+    - "500002"
+    - "500003"
+    - "500004"
+    - "500005"
