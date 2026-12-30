@@ -126,3 +126,20 @@ def test_calculate_order_rejects_decimal_quantity():
         calculate_order_total.invoke(
             {"item_name": "Chicken Biryani", "quantity": 2.5}
         )
+def test_search_menu_returns_all_items():
+    result = json.loads(search_menu.invoke({"query": "all"}))
+
+    assert len(result) == 7
+
+
+def test_search_menu_finds_side_dishes():
+    result = json.loads(search_menu.invoke({"query": "Side Dish"}))
+
+    assert len(result) == 4
+
+
+def test_search_menu_finds_spicy_item():
+    result = json.loads(search_menu.invoke({"query": "Mirchi Ka Salan"}))
+
+    assert len(result) == 1
+    assert result[0]["item_name"] == "Mirchi Ka Salan"

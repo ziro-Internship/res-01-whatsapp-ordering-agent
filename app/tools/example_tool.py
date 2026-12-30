@@ -1,3 +1,4 @@
+
 """Tools for the WhatsApp Restaurant Ordering Agent."""
 
 import json
@@ -12,12 +13,14 @@ MENU_FILE = Path(__file__).resolve().parents[2] / "data" / "menu.json"
 def _records() -> list[dict]:
     if not DATA_FILE.exists():
         return []
+
     return json.loads(DATA_FILE.read_text(encoding="utf-8"))
 
 
 def _menu_data() -> dict:
     if not MENU_FILE.exists():
         return {"menu": []}
+
     return json.loads(MENU_FILE.read_text(encoding="utf-8"))
 
 
@@ -37,15 +40,16 @@ def _find_menu_item(item_name: str) -> dict | None:
 @tool
 def lookup_record(query: str) -> str:
     """Find synthetic customer records by name or city. Returns at most 5 matches."""
+
     q = query.strip().lower()
 
     if not q:
         return "[]"
 
     hits = [
-        r for r in _records()
-        if q in r.get("name", "").lower()
-        or q in r.get("city", "").lower()
+        record for record in _records()
+        if q in record.get("name", "").lower()
+        or q in record.get("city", "").lower()
     ]
 
     return json.dumps(hits[:5], ensure_ascii=False)
@@ -53,17 +57,106 @@ def lookup_record(query: str) -> str:
 
 @tool
 def search_menu(query: str) -> str:
-    """Search restaurant menu items by food name or category and return their prices."""
+    """Search menu items by food name, category, tags, or return the complete menu."""
+
     q = query.strip().lower()
 
     if not q:
         return "Please provide a food name or category."
 
-    matches = [
-        item for item in _menu_data().get("menu", [])
-        if q in item.get("item_name", "").lower()
-        or q in item.get("category", "").lower()
+    menu_items = _menu_data().get("menu", [])
+
+    # Return the complete menu with customer-facing fields only.
+    all_menu_queries = {
+        "all",
+        "all items",
+        "all menu items",
+        "menu",
+        "full menu",
+        "complete menu",
+        "show menu",
+        "entire menu",
+    }
+
+    if q in all_menu_queries:
+        display_menu = [
+            {
+                "item_id": item["item_id"],
+                "item_name": item["item_name"],
+                "price": item["price"]
+            }
+            for item in menu_items
+        ]
+
+        return json.dumps(display_menu, ensure_ascii=False)
+
+    # Normalize natural-language queries.
+    ignored_words = {
+        "show", "me", "do", "you", "have", "are", "there",
+        "any", "the", "available", "items", "item", "please",
+    }
+
+    search_terms = [
+        word
+        for word in q.replace("-", " ").split()
+        if word not in ignored_words
     ]
+
+    normalized_query = " ".join(search_terms)
+
+    if not normalized_query:
+        return "Please provide a food name or category."
+
+    # 1. Exact food-name match has the highest priority.
+    exact_name_matches = [
+        item
+        for item in menu_items
+        if item.get("item_name", "").lower() == normalized_query
+    ]
+
+    if exact_name_matches:
+        return json.dumps(exact_name_matches, ensure_ascii=False)
+
+    # 2. Exact category or tag match.
+    exact_category_or_tag_matches = []
+
+    for item in menu_items:
+        category = (
+            item.get("category", "")
+            .lower()
+            .replace("-", " ")
+        )
+
+        tags = [
+            str(tag).lower().replace("-", " ")
+            for tag in item.get("tags", [])
+        ]
+
+        if normalized_query == category or normalized_query in tags:
+            exact_category_or_tag_matches.append(item)
+
+    if exact_category_or_tag_matches:
+        return json.dumps(
+            exact_category_or_tag_matches,
+            ensure_ascii=False,
+        )
+
+    # 3. Partial matching: all search terms must match.
+    matches = []
+
+    for item in menu_items:
+        name = item.get("item_name", "").lower()
+        category = item.get("category", "").lower()
+
+        tags = [
+            str(tag).lower().replace("-", " ")
+            for tag in item.get("tags", [])
+        ]
+
+        searchable_text = " ".join([name, category] + tags)
+
+        if all(term in searchable_text for term in search_terms):
+            matches.append(item)
 
     if not matches:
         return "No matching menu items found."
@@ -74,6 +167,7 @@ def search_menu(query: str) -> str:
 @tool
 def check_item_availability(item_name: str) -> str:
     """Check whether an exact menu item is active and has stock available."""
+
     if not item_name.strip():
         return "Please provide a menu item name."
 

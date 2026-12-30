@@ -1,6 +1,6 @@
-
 """LangGraph workflow for the WhatsApp Restaurant Ordering Agent."""
 
+import re
 from pathlib import Path
 
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
@@ -9,7 +9,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from app.llm import get_llm
-from app.schemas import AssistantResponse
 from app.state import AgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
 
@@ -24,22 +23,19 @@ def build_graph(llm=None, checkpointer=None):
 
     base_model = llm or get_llm()
 
-    # Configure tools before adding retry handling.
-    model = base_model.bind_tools(TOOLS)
+    # Allow the model to call tools when needed.
+    # It can also answer normally without calling a tool.
+    try:
+        model = base_model.bind_tools(
+            TOOLS,
+            tool_choice="auto",
+        )
+    except TypeError:
+        # Compatibility with OfflineLLM used in local tests.
+        model = base_model.bind_tools(TOOLS)
 
-    structured_model = base_model.with_structured_output(
-        AssistantResponse
-    )
-
-    # Apply retries only when the model supports retry handling.
     if hasattr(model, "with_retry"):
         model = model.with_retry(
-            stop_after_attempt=3,
-            wait_exponential_jitter=True,
-        )
-
-    if hasattr(structured_model, "with_retry"):
-        structured_model = structured_model.with_retry(
             stop_after_attempt=3,
             wait_exponential_jitter=True,
         )
@@ -53,7 +49,7 @@ def build_graph(llm=None, checkpointer=None):
             *messages,
         ]
 
-        # After a tool executes, summarize its result.
+        # After a tool executes, let the model explain the result.
         if isinstance(last_message, ToolMessage):
             reply = model.invoke(conversation)
 
@@ -66,6 +62,7 @@ def build_graph(llm=None, checkpointer=None):
                 "requires_approval": False,
             })
 
+            # Handle another tool call if the model requests one.
             if isinstance(reply, AIMessage) and reply.tool_calls:
                 tool_name = reply.tool_calls[0]["name"]
 
@@ -82,16 +79,19 @@ def build_graph(llm=None, checkpointer=None):
                 "assistant_response": previous_response,
             }
 
-        # First, check whether a tool is required.
+        # Ask the model to understand the latest customer message.
         reply = model.invoke(conversation)
 
+        # If a tool is needed, execute the tool workflow.
         if isinstance(reply, AIMessage) and reply.tool_calls:
             tool_name = reply.tool_calls[0]["name"]
 
             assistant_response = {
                 "intent": tool_name,
                 "message": f"Processing your request using {tool_name}.",
-                "requires_approval": tool_name in NEEDS_APPROVAL,
+                "requires_approval": (
+                    tool_name in NEEDS_APPROVAL
+                ),
                 "tool_name": tool_name,
             }
 
@@ -100,14 +100,31 @@ def build_graph(llm=None, checkpointer=None):
                 "assistant_response": assistant_response,
             }
 
-        # No tool is required. Generate the structured response.
-        structured = structured_model.invoke(conversation)
+        # No tool is needed.
+        response_text = reply.content or ""
+        user_text = str(last_message.content).strip()
 
-        final_reply = AIMessage(content=structured.message)
+        # Identify simple English greetings.
+        is_greeting = bool(
+            re.search(
+                r"\b(hello|hi|hey|good morning|good afternoon|good evening)\b",
+                user_text,
+                re.IGNORECASE,
+            )
+        )
+
+        assistant_response = {
+            "intent": (
+                "greeting" if is_greeting else "general_question"
+            ),
+            "message": response_text,
+            "requires_approval": False,
+            "tool_name": None,
+        }
 
         return {
-            "messages": [final_reply],
-            "assistant_response": structured.model_dump(),
+            "messages": [reply],
+            "assistant_response": assistant_response,
         }
 
     def after_agent(state: AgentState):

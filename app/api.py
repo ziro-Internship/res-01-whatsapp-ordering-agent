@@ -3,9 +3,10 @@
 
 from pathlib import Path
 
+import edge_tts
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, Response
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,6 +19,9 @@ app = FastAPI(title="WhatsApp Restaurant Ordering Agent API")
 
 # Initialize the agent graph
 graph = build_graph()
+
+# Fixed Telugu male voice
+TELUGU_MALE_VOICE = "te-IN-MohanNeural"
 
 
 def get_reply(messages):
@@ -74,9 +78,53 @@ class ApproveIn(BaseModel):
         return value.strip()
 
 
+class TTSIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("text")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Text cannot be empty.")
+        return value.strip()
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+# Generate Telugu speech using the male voice
+@app.post("/tts")
+async def text_to_speech(body: TTSIn):
+    audio_data = bytearray()
+
+    try:
+        communicate = edge_tts.Communicate(
+            text=body.text,
+            voice=TELUGU_MALE_VOICE,
+        )
+
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_data.extend(chunk["data"])
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Telugu voice generation failed. Check your internet connection and try again.",
+        ) from exc
+
+    if not audio_data:
+        raise HTTPException(
+            status_code=502,
+            detail="No audio was generated.",
+        )
+
+    return Response(
+        content=bytes(audio_data),
+        media_type="audio/mpeg",
+    )
 
 
 @app.post("/chat")

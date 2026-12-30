@@ -1,0 +1,356 @@
+
+<script>
+const threadId = "web-" + crypto.randomUUID();
+
+let hasPendingAction = false;
+let isListening = false;
+let isSending = false;
+let recognition = null;
+
+const messages = document.getElementById("messages");
+const form = document.getElementById("chatForm");
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const languageSelect = document.getElementById("languageSelect");
+const micButton = document.getElementById("micButton");
+const stopVoiceButton = document.getElementById("stopVoiceButton");
+const voiceStatus = document.getElementById("voiceStatus");
+const approvalActions = document.getElementById("approvalActions");
+
+const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function addMessage(text, sender) {
+    const row = document.createElement("div");
+    row.className = "message-row";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = sender === "user" ? "You" : "RA";
+
+    const bubble = document.createElement("div");
+    bubble.className = "message " + sender;
+    bubble.textContent = text;
+
+    if (sender === "user") row.classList.add("user-row");
+
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    messages.appendChild(row);
+    messages.scrollTop = messages.scrollHeight;
+}
+
+// Detect the language used in the assistant's reply.
+function detectReplyLanguage(text) {
+    if (/[\u0C00-\u0C7F]/.test(text)) return "te-IN";
+    if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
+
+    const selected = languageSelect.value;
+
+    if (selected !== "auto") return selected;
+
+    return "en-IN";
+}
+
+// Find a voice matching the reply language.
+function findVoice(language) {
+    const voices = window.speechSynthesis.getVoices();
+
+    return (
+        voices.find(v => v.lang.toLowerCase() === language.toLowerCase()) ||
+        voices.find(v =>
+            v.lang.toLowerCase().startsWith(language.split("-")[0].toLowerCase())
+        ) ||
+        null
+    );
+}
+
+// Speak the assistant's reply.
+function speakReply(text) {
+    if (!("speechSynthesis" in window) || !text) {
+        voiceStatus.textContent = "Voice playback is not supported.";
+        return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const language = detectReplyLanguage(text);
+    const voice = findVoice(language);
+
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.lang = language;
+    speech.rate = 0.9;
+    speech.pitch = 1;
+
+    if (voice) {
+        speech.voice = voice;
+    }
+
+    speech.onstart = () => {
+        voiceStatus.textContent = "Assistant is speaking...";
+    };
+
+    speech.onend = () => {
+        voiceStatus.textContent = "Voice assistant ready.";
+    };
+
+    speech.onerror = (event) => {
+        voiceStatus.textContent =
+            "Voice playback error: " + event.error +
+            ". Check your device's language voices.";
+    };
+
+    window.speechSynthesis.speak(speech);
+
+    if (!voice) {
+        voiceStatus.textContent =
+            "Trying " + language +
+            ". If playback fails, install a matching voice on your device.";
+    }
+}
+
+// Enable and disable controls.
+function updateControls() {
+    input.disabled = hasPendingAction || isSending;
+    sendButton.disabled = hasPendingAction || isSending;
+
+    micButton.disabled =
+        hasPendingAction ||
+        isSending ||
+        isListening ||
+        !recognition ||
+        languageSelect.value === "auto";
+
+    approvalActions.hidden = !hasPendingAction;
+}
+
+// Safely read server responses.
+async function readResponse(response) {
+    const raw = await response.text();
+
+    let data;
+
+    try {
+        data = JSON.parse(raw);
+    } catch {
+        throw new Error(
+            response.ok
+                ? "Unexpected server response."
+                : "Server error (HTTP " + response.status + ")."
+        );
+    }
+
+    if (!response.ok) {
+        throw new Error(
+            data.detail || "Request failed (HTTP " + response.status + ")."
+        );
+    }
+
+    return data;
+}
+
+// Send a message to the chatbot.
+async function sendMessage(message) {
+    if (!message || hasPendingAction || isSending) return;
+
+    isSending = true;
+    updateControls();
+
+    addMessage(message, "user");
+    input.value = "";
+
+    try {
+        const response = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                thread_id: threadId,
+                message: message
+            })
+        });
+
+        const data = await readResponse(response);
+        const reply = data.reply || "No response received.";
+
+        addMessage(reply, "bot");
+
+        hasPendingAction = Boolean(data.pending_action);
+
+        if (!hasPendingAction) {
+            speakReply(reply);
+        }
+    } catch (error) {
+        addMessage("Sorry! " + error.message, "bot");
+        voiceStatus.textContent = "Please try again.";
+    } finally {
+        isSending = false;
+        updateControls();
+        input.focus();
+    }
+}
+
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await sendMessage(input.value.trim());
+});
+
+// Configure microphone recognition.
+function configureRecognition() {
+    if (!SpeechRecognition) {
+        recognition = null;
+        voiceStatus.textContent =
+            "Speech recognition is unavailable. Please use Google Chrome.";
+        updateControls();
+        return;
+    }
+
+    if (languageSelect.value === "auto") {
+        recognition = null;
+        voiceStatus.textContent =
+            "For voice input, select English, Telugu or Hindi first.";
+        updateControls();
+        return;
+    }
+
+    recognition = new SpeechRecognition();
+
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.lang = languageSelect.value;
+
+    recognition.onstart = () => {
+        isListening = true;
+        micButton.textContent = "Listening...";
+        micButton.classList.add("listening");
+
+        voiceStatus.textContent =
+            "Listening in " +
+            languageSelect.options[languageSelect.selectedIndex].text;
+
+        updateControls();
+    };
+
+    recognition.onresult = async (event) => {
+        const transcript = event.results[0][0].transcript.trim();
+
+        if (transcript) {
+            input.value = transcript;
+            voiceStatus.textContent = "Speech recognized. Sending message...";
+            await sendMessage(transcript);
+        } else {
+            voiceStatus.textContent = "No speech detected. Please try again.";
+        }
+    };
+
+    recognition.onerror = (event) => {
+        voiceStatus.textContent =
+            "Microphone error: " + event.error +
+            ". Check microphone permission and selected language.";
+    };
+
+    recognition.onend = () => {
+        isListening = false;
+        micButton.textContent = "Speak";
+        micButton.classList.remove("listening");
+        updateControls();
+    };
+}
+
+// Change voice input language.
+languageSelect.addEventListener("change", () => {
+    if (recognition && isListening) {
+        recognition.stop();
+    }
+
+    configureRecognition();
+
+    if (languageSelect.value !== "auto") {
+        voiceStatus.textContent =
+            "Selected: " +
+            languageSelect.options[languageSelect.selectedIndex].text;
+    }
+});
+
+// Start microphone.
+micButton.addEventListener("click", () => {
+    if (!recognition || isSending || isListening || hasPendingAction) {
+        return;
+    }
+
+    if (!window.isSecureContext) {
+        voiceStatus.textContent =
+            "Microphone requires HTTPS or localhost.";
+        return;
+    }
+
+    try {
+        window.speechSynthesis?.cancel();
+        recognition.start();
+    } catch (error) {
+        voiceStatus.textContent =
+            "Could not start microphone: " + error.message;
+    }
+});
+
+// Stop microphone and voice playback.
+stopVoiceButton.addEventListener("click", () => {
+    if (recognition && isListening) {
+        recognition.stop();
+    }
+
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+
+    voiceStatus.textContent = "Voice stopped.";
+});
+
+// Approve or reject pending actions.
+async function approveAction(approve) {
+    if (isSending || !hasPendingAction) return;
+
+    isSending = true;
+    updateControls();
+
+    try {
+        const response = await fetch("/approve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                thread_id: threadId,
+                approve: approve
+            })
+        });
+
+        const data = await readResponse(response);
+        const reply = data.reply || "Action completed.";
+
+        addMessage(reply, "bot");
+
+        hasPendingAction = Boolean(data.pending_action);
+
+        if (!hasPendingAction) {
+            speakReply(reply);
+        }
+    } catch (error) {
+        addMessage("Sorry! " + error.message, "bot");
+    } finally {
+        isSending = false;
+        updateControls();
+    }
+}
+
+// Load browser voices when available.
+if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+
+    window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.getVoices();
+    };
+}
+
+// Initialize.
+configureRecognition();
+updateControls();
+</script>

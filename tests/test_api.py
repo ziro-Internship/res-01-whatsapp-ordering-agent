@@ -1,9 +1,20 @@
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.api import app
+import app.api as api
+from app.graph import build_graph
+from app.llm import OfflineLLM
 
-client = TestClient(app)
+
+@pytest.fixture(autouse=True)
+def use_offline_graph(monkeypatch):
+    """Use OfflineLLM for predictable API tests."""
+    test_graph = build_graph(llm=OfflineLLM())
+    monkeypatch.setattr(api, "graph", test_graph)
+
+
+client = TestClient(api.app)
 
 
 def test_health():

@@ -1,0 +1,642 @@
+﻿
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restaurant Assistant</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f2f4f7;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .chat-container {
+            max-width: 550px;
+            margin: 30px auto;
+            background: white;
+            border-radius: 14px;
+            padding: 20px;
+            box-shadow: 0 2px 12px #00000015;
+        }
+
+        h2 {
+            text-align: center;
+            color: #237a45;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            font-size: 14px;
+        }
+
+        #messages {
+            height: 350px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 12px;
+            margin: 15px 0;
+            border-radius: 8px;
+        }
+
+        .message-row {
+            display: flex;
+            gap: 8px;
+            margin: 10px 0;
+            align-items: flex-start;
+        }
+
+        .user-row {
+            justify-content: flex-end;
+        }
+
+        .avatar {
+            font-size: 12px;
+            color: #666;
+            padding-top: 10px;
+        }
+
+        .message {
+            padding: 11px;
+            border-radius: 10px;
+            max-width: 82%;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .user {
+            background: #d9fdd3;
+        }
+
+        .bot {
+            background: #eeeeee;
+        }
+
+        input, select {
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        #messageInput {
+            width: 72%;
+        }
+
+        button {
+            padding: 12px 15px;
+            background: #237a45;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .voice-controls, .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 9px;
+            margin-top: 12px;
+        }
+
+        .voice-controls select {
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .listening {
+            background: #c62828;
+        }
+
+        #voiceStatus {
+            color: #555;
+            font-size: 13px;
+            margin-top: 12px;
+        }
+
+        #approvalActions button {
+            background: #237a45;
+        }
+    </style>
+</head>
+
+<body>
+<div class="chat-container">
+    <h2>Restaurant Assistant</h2>
+
+    <p class="subtitle">
+        Your friendly multilingual food ordering assistant
+    </p>
+
+    <div id="messages"></div>
+
+    <form id="chatForm">
+        <input
+            id="messageInput"
+            type="text"
+            placeholder="Type your message..."
+            autocomplete="off"
+            required
+        >
+        <button id="sendButton" type="submit">Send</button>
+    </form>
+
+    <div class="voice-controls">
+        <select id="languageSelect">
+            <option value="auto">Auto detect</option>
+            <option value="en-IN">English</option>
+            <option value="te-IN">తెలుగు (Telugu)</option>
+            <option value="hi-IN">हिन्दी (Hindi)</option>
+        </select>
+
+        <button id="micButton" type="button">Speak</button>
+        <button id="stopVoiceButton" type="button">Stop Voice</button>
+    </div>
+
+    <p id="voiceStatus">Voice assistant ready.</p>
+
+    <div class="actions" id="approvalActions" hidden>
+        <button type="button" onclick="approveAction(true)">Approve</button>
+        <button type="button" onclick="approveAction(false)">Reject</button>
+    </div>
+</div>
+
+<script>
+const threadId = "web-" + crypto.randomUUID();
+
+let hasPendingAction = false;
+let isListening = false;
+let isSending = false;
+let recognition = null;
+
+const messages = document.getElementById("messages");
+const form = document.getElementById("chatForm");
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const languageSelect = document.getElementById("languageSelect");
+const micButton = document.getElementById("micButton");
+const stopVoiceButton = document.getElementById("stopVoiceButton");
+const voiceStatus = document.getElementById("voiceStatus");
+const approvalActions = document.getElementById("approvalActions");
+
+const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+
+// Add messages to chat
+function addMessage(text, sender) {
+    const row = document.createElement("div");
+    row.className = "message-row";
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = sender === "user" ? "You" : "RA";
+
+    const bubble = document.createElement("div");
+    bubble.className = "message " + sender;
+    bubble.textContent = text;
+
+    if (sender === "user") {
+        row.classList.add("user-row");
+    }
+
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+
+    messages.appendChild(row);
+    messages.scrollTop = messages.scrollHeight;
+}
+
+
+// Detect reply language from its script
+function detectReplyLanguage(text) {
+    if (/[\u0C00-\u0C7F]/.test(text)) {
+        return "te-IN";
+    }
+
+    if (/[\u0900-\u097F]/.test(text)) {
+        return "hi-IN";
+    }
+
+    if (/[a-zA-Z]/.test(text)) {
+        return "en-IN";
+    }
+
+    const selected = languageSelect.value;
+
+    return selected === "auto" ? "en-IN" : selected;
+}
+
+
+// Find only a matching language voice
+function findVoice(language) {
+    const voices = window.speechSynthesis.getVoices();
+
+    const targetLanguage =
+        language.split("-")[0].toLowerCase();
+
+    return voices.find(v =>
+        v.lang.toLowerCase() === language.toLowerCase()
+    ) || voices.find(v =>
+        v.lang.toLowerCase().startsWith(targetLanguage + "-")
+    ) || null;
+}
+
+
+
+
+
+
+// Speak chatbot reply
+async function speakReply(text) {
+    if (!text) {
+        return;
+    }
+
+    const language = detectReplyLanguage(text);
+
+    window.speechSynthesis.cancel();
+
+    // Telugu male voice using Python backend
+    if (language === "te-IN") {
+        try {
+            voiceStatus.textContent = "Generating Telugu male voice...";
+
+            const response = await fetch("/tts", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ text: text })
+            });
+
+            if (!response.ok) {
+                throw new Error("Telugu voice generation failed.");
+            }
+
+            const audioBlob = await response.blob();
+            const audioUrl = URL.createObjectURL(audioBlob);
+            const audio = new Audio(audioUrl);
+
+            audio.onended = () => {
+                URL.revokeObjectURL(audioUrl);
+                voiceStatus.textContent = "Voice assistant ready.";
+            };
+
+            audio.onerror = () => {
+                URL.revokeObjectURL(audioUrl);
+                voiceStatus.textContent = "Telugu audio playback failed.";
+            };
+
+            voiceStatus.textContent = "Assistant is speaking Telugu...";
+            await audio.play();
+
+        } catch (error) {
+            console.error("Telugu voice error:", error);
+            voiceStatus.textContent =
+                "Telugu voice unavailable. Text reply is available.";
+        }
+
+        return;
+    }
+
+    // Keep existing English and Hindi browser voices
+    if (!("speechSynthesis" in window)) {
+        voiceStatus.textContent = "Voice playback is not supported.";
+        return;
+    }
+
+    const voice = findVoice(language);
+
+    if (!voice) {
+        voiceStatus.textContent =
+            "No " + language +
+            " voice is installed on this device. Text reply is available.";
+        return;
+    }
+
+    const speech = new SpeechSynthesisUtterance(text);
+
+    speech.lang = language;
+    speech.voice = voice;
+    speech.rate = 0.9;
+    speech.pitch = 1;
+
+    speech.onstart = () => {
+        voiceStatus.textContent = "Assistant is speaking...";
+    };
+
+    speech.onend = () => {
+        voiceStatus.textContent = "Voice assistant ready.";
+    };
+
+    speech.onerror = (event) => {
+        voiceStatus.textContent =
+            "Voice playback error: " + event.error;
+    };
+
+    window.speechSynthesis.speak(speech);
+}
+
+
+
+
+
+
+// Update buttons
+function updateControls() {
+    input.disabled = hasPendingAction || isSending;
+    sendButton.disabled = hasPendingAction || isSending;
+
+    micButton.disabled =
+    hasPendingAction ||
+    isSending ||
+    isListening ||
+    !recognition;
+
+    approvalActions.hidden = !hasPendingAction;
+}
+
+
+// Read server response
+async function readResponse(response) {
+    const raw = await response.text();
+
+    let data;
+
+    try {
+        data = JSON.parse(raw);
+    } catch {
+        throw new Error(
+            response.ok
+                ? "Unexpected server response."
+                : "Server error (HTTP " + response.status + ")."
+        );
+    }
+
+    if (!response.ok) {
+        throw new Error(
+            data.detail ||
+            "Request failed (HTTP " + response.status + ")."
+        );
+    }
+
+    return data;
+}
+
+
+// Send customer message
+async function sendMessage(message) {
+    if (!message || hasPendingAction || isSending) return;
+
+    isSending = true;
+    updateControls();
+
+    addMessage(message, "user");
+
+    input.value = "";
+
+    try {
+        const response = await fetch("/chat", {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                thread_id: threadId,
+                message: message
+            })
+        });
+
+        const data = await readResponse(response);
+
+        const reply = data.reply || "No response received.";
+
+        addMessage(reply, "bot");
+
+        hasPendingAction = Boolean(data.pending_action);
+
+        if (!hasPendingAction) {
+            speakReply(reply);
+        }
+
+    } catch (error) {
+        addMessage("Sorry! " + error.message, "bot");
+        voiceStatus.textContent = "Please try again.";
+
+    } finally {
+        isSending = false;
+        updateControls();
+        input.focus();
+    }
+}
+
+
+// Chat form
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    await sendMessage(input.value.trim());
+});
+
+
+// Configure speech recognition
+function configureRecognition() {
+    if (!SpeechRecognition) {
+        recognition = null;
+
+        voiceStatus.textContent =
+            "Speech recognition unavailable. Please use Google Chrome.";
+
+        updateControls();
+        return;
+    }
+
+    
+
+    recognition = new SpeechRecognition();
+
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.lang = languageSelect.value;
+
+    recognition.onstart = () => {
+        isListening = true;
+
+        micButton.textContent = "Listening...";
+        micButton.classList.add("listening");
+
+        voiceStatus.textContent =
+            "Listening in " +
+            languageSelect.options[
+                languageSelect.selectedIndex
+            ].text;
+
+        updateControls();
+    };
+
+    recognition.onresult = async (event) => {
+        const transcript =
+            event.results[0][0].transcript.trim();
+
+        if (transcript) {
+            input.value = transcript;
+
+            voiceStatus.textContent =
+                "Speech recognized. Sending...";
+
+            await sendMessage(transcript);
+        } else {
+            voiceStatus.textContent = "No speech detected.";
+        }
+    };
+
+    recognition.onerror = (event) => {
+        voiceStatus.textContent =
+            "Microphone error: " + event.error +
+            ". Check microphone permission.";
+    };
+
+    recognition.onend = () => {
+        isListening = false;
+
+        micButton.textContent = "Speak";
+        micButton.classList.remove("listening");
+
+        updateControls();
+    };
+}
+
+
+// Language selection
+languageSelect.addEventListener("change", () => {
+    if (recognition && isListening) {
+        recognition.stop();
+    }
+
+    configureRecognition();
+
+    if (languageSelect.value !== "auto") {
+        voiceStatus.textContent =
+            "Selected: " +
+            languageSelect.options[
+                languageSelect.selectedIndex
+            ].text;
+    }
+});
+
+
+// Start microphone
+micButton.addEventListener("click", () => {
+    if (
+        !recognition ||
+        isSending ||
+        isListening ||
+        hasPendingAction
+    ) {
+        return;
+    }
+
+    if (!window.isSecureContext) {
+        voiceStatus.textContent =
+            "Microphone requires HTTPS or localhost.";
+        return;
+    }
+
+    try {
+        window.speechSynthesis?.cancel();
+        recognition.start();
+
+    } catch (error) {
+        voiceStatus.textContent =
+            "Could not start microphone: " + error.message;
+    }
+});
+
+
+// Stop voice
+stopVoiceButton.addEventListener("click", () => {
+    if (recognition && isListening) {
+        recognition.stop();
+    }
+
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+
+    voiceStatus.textContent = "Voice stopped.";
+});
+
+
+// Approve or reject pending action
+async function approveAction(approve) {
+    if (isSending || !hasPendingAction) return;
+
+    isSending = true;
+    updateControls();
+
+    try {
+        const response = await fetch("/approve", {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                thread_id: threadId,
+                approve: approve
+            })
+        });
+
+        const data = await readResponse(response);
+
+        const reply = data.reply || "Action completed.";
+
+        addMessage(reply, "bot");
+
+        hasPendingAction = Boolean(data.pending_action);
+
+        if (!hasPendingAction) {
+            speakReply(reply);
+        }
+
+    } catch (error) {
+        addMessage("Sorry! " + error.message, "bot");
+
+    } finally {
+        isSending = false;
+        updateControls();
+    }
+}
+
+
+// Load available voices
+if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+
+    window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.getVoices();
+    };
+}
+
+
+// Initialize
+configureRecognition();
+updateControls();
+
+</script>
+</body>
+</html>
