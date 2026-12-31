@@ -201,7 +201,7 @@ def check_item_availability(item_name: str) -> str:
     item = _find_menu_item(item_name)
 
     if not item:
-        return f"{item_name} was not found in the menu."
+        return f"Item not found: {item_name} was not found in the menu."
 
     if not item.get("is_active", True):
         return f"{item_name} is currently unavailable."

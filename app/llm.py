@@ -98,7 +98,10 @@ class OfflineLLM:
 
         if (
             normalized in full_menu_phrases
-            or re.search(r"\b(show|display|list)\b.*\b(menu|dishes)\b", normalized)
+            or re.search(
+                r"\b(show|display|list)\b.*\b(menu|dishes)\b",
+                normalized,
+            )
         ):
             return _call("search_menu", {"query": text})
 
@@ -120,6 +123,18 @@ class OfflineLLM:
 
         if menu_search:
             query = menu_search.group(1).strip(" .?!")
+            return _call("search_menu", {"query": query})
+
+        # Detect menu searches written as "menu Rice"
+        # or "menu Onion Raita".
+        menu_query = re.search(
+            r"^\s*menu\s+(.+?)\s*$",
+            text,
+            re.I,
+        )
+
+        if menu_query:
+            query = menu_query.group(1).strip(" .?!")
             return _call("search_menu", {"query": query})
 
         # Detect item availability requests.
