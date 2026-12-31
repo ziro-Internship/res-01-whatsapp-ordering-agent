@@ -1,6 +1,7 @@
 
 """HTTP API for the WhatsApp Ordering Agent."""
 
+import json
 from pathlib import Path
 
 import edge_tts
@@ -24,8 +25,49 @@ graph = build_graph()
 TELUGU_MALE_VOICE = "te-IN-MohanNeural"
 
 
+def format_menu_reply(reply: str) -> str:
+    """Convert raw menu JSON into a customer-friendly reply."""
+
+    if not isinstance(reply, str):
+        return str(reply)
+
+    try:
+        items = json.loads(reply)
+    except (json.JSONDecodeError, TypeError):
+        # Also handle responses such as:
+        # Here is what I found: [{"item_name": "..."}]
+        start = reply.find("[")
+        if start == -1:
+            return reply
+
+        try:
+            items, _ = json.JSONDecoder().raw_decode(reply[start:])
+        except json.JSONDecodeError:
+            return reply
+
+    if not isinstance(items, list) or not items:
+        return reply
+
+    lines = ["Here are the menu items:"]
+
+    for item in items:
+        if not isinstance(item, dict):
+            return reply
+
+        name = item.get("item_name")
+        price = item.get("price")
+
+        if name is None or price is None:
+            return reply
+
+        lines.append(f"- {name} — ₹{price}")
+
+    return "\n".join(lines)
+
+
 def get_reply(messages):
     """Get the latest non-empty assistant response."""
+
     for message in reversed(messages):
         if isinstance(message, AIMessage) and message.content:
             return message.content
@@ -39,6 +81,7 @@ def get_reply(messages):
 
 def get_invoke_config(config):
     """Add Langfuse tracing when credentials are configured."""
+
     handler = get_langfuse_handler()
 
     return {
@@ -62,7 +105,9 @@ class ChatIn(BaseModel):
     @classmethod
     def reject_blank_input(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("Input cannot be empty or contain only spaces.")
+            raise ValueError(
+                "Input cannot be empty or contain only spaces."
+            )
         return value.strip()
 
 
@@ -112,7 +157,10 @@ async def text_to_speech(body: TTSIn):
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail="Telugu voice generation failed. Check your internet connection and try again.",
+            detail=(
+                "Telugu voice generation failed. "
+                "Check your internet connection and try again."
+            ),
         ) from exc
 
     if not audio_data:
@@ -146,6 +194,7 @@ def chat(body: ChatIn):
         )
     else:
         reply = get_reply(out["messages"])
+        reply = format_menu_reply(reply)
 
     return {
         "reply": reply,
@@ -204,6 +253,8 @@ def approve(body: ApproveIn):
         if tool_messages
         else get_reply(out["messages"])
     )
+
+    reply = format_menu_reply(reply)
 
     return {
         "reply": reply,
