@@ -26,22 +26,67 @@ TELUGU_MALE_VOICE = "te-IN-MohanNeural"
 
 
 def format_menu_reply(reply: str) -> str:
-    """Convert raw menu JSON into a customer-friendly reply."""
+    """Convert JSON menus and Markdown tables into readable lists."""
 
     if not isinstance(reply, str):
         return str(reply)
 
+    # 1. Handle Markdown menu tables.
+    table_items = []
+
+    for line in reply.splitlines():
+        stripped = line.strip()
+
+        if "|" not in stripped:
+            continue
+
+        cells = [
+            cell.strip()
+            for cell in stripped.strip("|").split("|")
+        ]
+
+        # Skip Markdown table separator rows.
+        if cells and all(
+            cell and all(char in "-: " for char in cell)
+            for cell in cells
+        ):
+            continue
+
+        # Skip table headings.
+        if len(cells) >= 3:
+            heading = " ".join(cells).lower()
+            if "food item" in heading or (
+                "item" in heading and "price" in heading
+            ):
+                continue
+
+        # Menu rows have a number, item name and price.
+        if len(cells) >= 3 and cells[0].isdigit():
+            table_items.append((cells[1], cells[2]))
+
+    if table_items:
+        lines = ["Here is our restaurant menu:"]
+
+        for name, price in table_items:
+            lines.append(f"- {name} — {price}")
+
+        return "\n".join(lines)
+
+    # 2. Handle JSON menu responses.
     try:
         items = json.loads(reply)
+
     except (json.JSONDecodeError, TypeError):
-        # Also handle responses such as:
-        # Here is what I found: [{"item_name": "..."}]
+        # Also handle text containing an embedded JSON array.
         start = reply.find("[")
+
         if start == -1:
             return reply
 
         try:
-            items, _ = json.JSONDecoder().raw_decode(reply[start:])
+            items, _ = json.JSONDecoder().raw_decode(
+                reply[start:]
+            )
         except json.JSONDecodeError:
             return reply
 

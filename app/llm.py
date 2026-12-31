@@ -20,7 +20,7 @@ from langchain_core.messages import (
 class OfflineLLM:
     """Rule-based stand-in for an LLM during local testing."""
 
-    def bind_tools(self, tools):
+    def bind_tools(self, tools, **kwargs):
         self.tools = tools
         return self
 
@@ -72,7 +72,7 @@ class OfflineLLM:
 
             return _call("lookup_record", {"query": query})
 
-        # Detect full menu and available-items questions.
+        # Detect complete menu questions.
         full_menu_phrases = (
             "show me the restaurant menu",
             "show me the menu",
@@ -83,6 +83,10 @@ class OfflineLLM:
             "what's on the menu",
             "list the menu",
             "restaurant menu",
+            "show all food items",
+            "show all items",
+            "complete menu",
+            "full menu",
         )
 
         available_items_phrases = (
@@ -108,13 +112,14 @@ class OfflineLLM:
         if (
             normalized in available_items_phrases
             or re.search(
-                r"\b(what|which|show|list)\b.*\b(items|food|dishes)\b.*\bavailable\b",
+                r"\b(what|which|show|list)\b.*"
+                r"\b(items|food|dishes)\b.*\bavailable\b",
                 normalized,
             )
         ):
             return _call("search_menu", {"query": text})
 
-        # Detect ordinary menu search requests.
+        # Detect explicit menu search requests.
         menu_search = re.search(
             r"\bsearch\s+menu\s+(.+)",
             text,
@@ -125,8 +130,7 @@ class OfflineLLM:
             query = menu_search.group(1).strip(" .?!")
             return _call("search_menu", {"query": query})
 
-        # Detect menu searches written as "menu Rice"
-        # or "menu Onion Raita".
+        # Detect requests written as "menu Rice".
         menu_query = re.search(
             r"^\s*menu\s+(.+?)\s*$",
             text,
@@ -137,9 +141,29 @@ class OfflineLLM:
             query = menu_query.group(1).strip(" .?!")
             return _call("search_menu", {"query": query})
 
+        # Detect specific food and food price questions.
+        # This must come BEFORE availability detection.
+        food_search = re.search(
+            r"^\s*(?:show me|show|tell me about|"
+            r"what is the price of|what's the price of|"
+            r"what is|what's|how much is|price of)\s+"
+            r"(.+?)\s*[?.!]*$",
+            text,
+            re.I,
+        )
+
+        if food_search:
+            query = food_search.group(1).strip(" .?!")
+
+            return _call(
+                "search_menu",
+                {"query": query},
+            )
+
         # Detect item availability requests.
         availability = re.search(
-            r"(?:check availability of|check availability for|is)\s+(.+?)(?:\s+available)?[?.!]*$",
+            r"(?:check availability of|check availability for|"
+            r"is)\s+(.+?)(?:\s+available)?[?.!]*$",
             text,
             re.I,
         )
@@ -159,7 +183,7 @@ class OfflineLLM:
         )
 
         if quantity and any(
-            word in text.lower()
+            word in normalized
             for word in ("calculate", "total", "subtotal")
         ):
             return _call(
@@ -204,15 +228,27 @@ def _structured_response(text: str) -> dict:
         "menu" in normalized
         or "available items" in normalized
         or "items are available" in normalized
+        or re.search(
+            r"\b(show me|show|tell me about|price of|how much is)\b",
+            normalized,
+        )
     ):
         tool_name = "search_menu"
         requires_approval = False
 
-    elif re.search(r"\b(check availability|available|stock)\b", text, re.I):
+    elif re.search(
+        r"\b(check availability|available|stock)\b",
+        text,
+        re.I,
+    ):
         tool_name = "check_item_availability"
         requires_approval = False
 
-    elif re.search(r"\b(calculate|subtotal|total)\b", text, re.I):
+    elif re.search(
+        r"\b(calculate|subtotal|total)\b",
+        text,
+        re.I,
+    ):
         tool_name = "calculate_order_total"
         requires_approval = False
 

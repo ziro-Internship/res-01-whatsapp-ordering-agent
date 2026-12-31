@@ -613,6 +613,7 @@ function addMessage(text, sender) {
         .replace(/\|/g, " ");
 
     bubble.textContent = cleanText;
+    bubble.style.whiteSpace = "pre-wrap";
 
     if (sender === "user") {
         row.classList.add("user-row");

@@ -1,5 +1,7 @@
+
 """LangGraph workflow for the WhatsApp Restaurant Ordering Agent."""
 
+import json
 import re
 from pathlib import Path
 
@@ -18,20 +20,90 @@ SYSTEM_PROMPT = (
 ).read_text(encoding="utf-8")
 
 
+def format_menu_response(user_text: str, tool_result: str) -> str:
+    """Create a natural response from menu tool results."""
+
+    try:
+        items = json.loads(tool_result)
+    except (json.JSONDecodeError, TypeError):
+        return f"Here is what I found: {tool_result}"
+
+    if not isinstance(items, list):
+        return f"Here is what I found: {tool_result}"
+
+    if not items:
+        return "Sorry, I couldn't find any matching food items."
+
+    question = user_text.lower()
+
+    if "spicy" in question:
+        introduction = (
+            "Yes! We have some delicious spicy options at Tasty Bites:"
+        )
+        follow_up = "Would you like to try any of these?"
+
+    elif "vegetarian" in question or "veg food" in question:
+        introduction = "Sure! Here are our vegetarian options:"
+        follow_up = "Would you like to order any of these?"
+
+    elif "side dish" in question or "side dishes" in question:
+        introduction = "Sure! Here are our available side dishes:"
+        follow_up = "Would you like to add a side dish to your order?"
+
+    elif "price" in question or "how much" in question:
+        if len(items) == 1:
+            item = items[0]
+            return (
+                f"{item.get('item_name', 'This item')} costs "
+                f"₹{item.get('price', 'price unavailable')}. "
+                "Would you like to order it?"
+            )
+        introduction = "Here are the matching food items and their prices:"
+        follow_up = "Would you like to order one?"
+
+    elif len(items) == 1:
+        item = items[0]
+        return (
+            f"Sure! We have {item.get('item_name', 'this item')} "
+            f"for ₹{item.get('price', 'price unavailable')}. "
+            "Would you like to order it?"
+        )
+
+    elif "available" in question:
+        introduction = "Here are the items currently available:"
+        follow_up = "Would you like to order anything?"
+
+    elif "menu" in question:
+        introduction = "Here is our restaurant menu:"
+        follow_up = "Would you like to know more about any item?"
+
+    else:
+        introduction = "Sure! Here are the matching food options:"
+        follow_up = "Would you like to try any of these?"
+
+    lines = [introduction]
+
+    for item in items:
+        name = item.get("item_name", "Unknown item")
+        price = item.get("price", "Price unavailable")
+        lines.append(f"- {name} — ₹{price}")
+
+    lines.append(follow_up)
+
+    return "\n".join(lines)
+
+
 def build_graph(llm=None, checkpointer=None):
     """Build and compile the restaurant ordering agent graph."""
 
     base_model = llm or get_llm()
 
-    # Allow the model to call tools when needed.
-    # It can also answer normally without calling a tool.
     try:
         model = base_model.bind_tools(
             TOOLS,
             tool_choice="auto",
         )
     except TypeError:
-        # Compatibility with OfflineLLM used in local tests.
         model = base_model.bind_tools(TOOLS)
 
     if hasattr(model, "with_retry"):
@@ -49,20 +121,35 @@ def build_graph(llm=None, checkpointer=None):
             *messages,
         ]
 
-        # After a tool executes, let the model explain the result.
+        # Process tool results.
         if isinstance(last_message, ToolMessage):
-            reply = model.invoke(conversation)
-
             previous_response = dict(
                 state.get("assistant_response") or {}
             )
 
+            user_text = ""
+            for message in reversed(messages):
+                if getattr(message, "type", "") == "human":
+                    user_text = str(message.content)
+                    break
+
+            if last_message.name == "search_menu":
+                response_text = format_menu_response(
+                    user_text,
+                    last_message.content,
+                )
+
+                reply = AIMessage(content=response_text)
+
+            else:
+                reply = model.invoke(conversation)
+                response_text = reply.content or ""
+
             previous_response.update({
-                "message": reply.content or "",
+                "message": response_text,
                 "requires_approval": False,
             })
 
-            # Handle another tool call if the model requests one.
             if isinstance(reply, AIMessage) and reply.tool_calls:
                 tool_name = reply.tool_calls[0]["name"]
 
@@ -79,10 +166,9 @@ def build_graph(llm=None, checkpointer=None):
                 "assistant_response": previous_response,
             }
 
-        # Ask the model to understand the latest customer message.
+        # Understand the latest customer message.
         reply = model.invoke(conversation)
 
-        # If a tool is needed, execute the tool workflow.
         if isinstance(reply, AIMessage) and reply.tool_calls:
             tool_name = reply.tool_calls[0]["name"]
 
@@ -100,11 +186,9 @@ def build_graph(llm=None, checkpointer=None):
                 "assistant_response": assistant_response,
             }
 
-        # No tool is needed.
         response_text = reply.content or ""
         user_text = str(last_message.content).strip()
 
-        # Identify simple English greetings.
         is_greeting = bool(
             re.search(
                 r"\b(hello|hi|hey|good morning|good afternoon|good evening)\b",

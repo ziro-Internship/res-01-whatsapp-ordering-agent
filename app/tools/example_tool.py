@@ -57,6 +57,7 @@ def lookup_record(query: str) -> str:
     return json.dumps(hits[:5], ensure_ascii=False)
 
 
+
 @tool
 def search_menu(query: str) -> str:
     """Search menu items by food name, category, tags, or return the complete menu."""
@@ -75,44 +76,58 @@ def search_menu(query: str) -> str:
 
     words = cleaned_query.split()
 
-    # Words that do not identify a food item.
-    ignored_words = {
-        "show", "me", "do", "you", "have", "are", "there",
-        "any", "the", "available", "items", "item", "please",
-        "what", "which", "is", "can", "i", "want", "to",
-        "see", "list", "display", "give", "tell", "all",
-        "ok", "okay", "food", "foods", "dishes", "dish",
-        "menu", "full", "complete", "entire",
+    # Full menu requests.
+    full_menu_phrases = {
+        "all",
+        "show",
+        "show me",
+        "ok show me",
+        "okay show me",
+        "show me the restaurant menu",
+        "show me the menu",
+        "show restaurant menu",
+        "display the menu",
+        "display menu",
+        "list the menu",
+        "restaurant menu",
+        "what is on the menu",
+        "what s on the menu",
     }
 
-    # Detect general menu requests without confusing categories.
-    menu_words = {
-        "menu", "items", "item", "food", "foods", "list",
-    }
-
-    asks_for_menu = (
-        bool(menu_words.intersection(words))
-        or cleaned_query in {
-            "all",
-            "show",
-            "show me",
-            "ok show me",
-            "okay show me",
-            "display menu",
-        }
-    )
-
-    asks_for_available = "available" in words
-
-    if asks_for_menu:
+    if cleaned_query in full_menu_phrases:
         selected_items = [
-            item
-            for item in menu_items
+            item for item in menu_items
             if item.get("is_active", True)
-            and (
-                not asks_for_available
-                or item.get("stock_count", 0) > 0
-            )
+        ]
+
+        display_menu = [
+            {
+                "item_id": item["item_id"],
+                "item_name": item["item_name"],
+                "price": item["price"],
+            }
+            for item in selected_items
+        ]
+
+        return json.dumps(display_menu, ensure_ascii=False)
+
+    # Available items requests.
+    available_phrases = {
+        "what items are available",
+        "which items are available",
+        "what food is available",
+        "which food is available",
+        "show available items",
+        "list available items",
+        "available items",
+        "available food",
+    }
+
+    if cleaned_query in available_phrases:
+        selected_items = [
+            item for item in menu_items
+            if item.get("is_active", True)
+            and item.get("stock_count", 0) > 0
         ]
 
         display_menu = [
@@ -127,6 +142,16 @@ def search_menu(query: str) -> str:
         return json.dumps(display_menu, ensure_ascii=False)
 
     # Remove conversational words before searching.
+    ignored_words = {
+        "show", "me", "do", "you", "have", "are", "there",
+        "any", "the", "available", "items", "item", "please",
+        "what", "which", "is", "can", "i", "want", "to",
+        "see", "list", "display", "give", "tell", "all",
+        "ok", "okay", "food", "foods", "dishes", "dish",
+        "menu", "full", "complete", "entire", "restaurant",
+        "currently",
+    }
+
     search_terms = [
         word for word in words
         if word not in ignored_words
@@ -139,9 +164,9 @@ def search_menu(query: str) -> str:
 
     # 1. Exact food-name match.
     exact_name_matches = [
-        item
-        for item in menu_items
+        item for item in menu_items
         if item.get("item_name", "").lower() == normalized_query
+        and item.get("is_active", True)
     ]
 
     if exact_name_matches:
@@ -152,9 +177,7 @@ def search_menu(query: str) -> str:
 
     for item in menu_items:
         category = (
-            item.get("category", "")
-            .lower()
-            .replace("-", " ")
+            item.get("category", "").lower().replace("-", " ")
         )
 
         tags = [
@@ -162,7 +185,10 @@ def search_menu(query: str) -> str:
             for tag in item.get("tags", [])
         ]
 
-        if normalized_query == category or normalized_query in tags:
+        if (
+            normalized_query == category
+            or normalized_query in tags
+        ) and item.get("is_active", True):
             exact_category_or_tag_matches.append(item)
 
     if exact_category_or_tag_matches:
@@ -185,13 +211,17 @@ def search_menu(query: str) -> str:
 
         searchable_text = " ".join([name, category] + tags)
 
-        if all(term in searchable_text for term in search_terms):
+        if (
+            all(term in searchable_text for term in search_terms)
+            and item.get("is_active", True)
+        ):
             matches.append(item)
 
     if not matches:
         return "No matching menu items found."
 
     return json.dumps(matches, ensure_ascii=False)
+
 
 
 @tool
