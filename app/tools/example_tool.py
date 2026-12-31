@@ -2,6 +2,7 @@
 """Tools for the WhatsApp Restaurant Ordering Agent."""
 
 import json
+import re
 from pathlib import Path
 
 from langchain_core.tools import tool
@@ -47,7 +48,8 @@ def lookup_record(query: str) -> str:
         return "[]"
 
     hits = [
-        record for record in _records()
+        record
+        for record in _records()
         if q in record.get("name", "").lower()
         or q in record.get("city", "").lower()
     ]
@@ -66,48 +68,76 @@ def search_menu(query: str) -> str:
 
     menu_items = _menu_data().get("menu", [])
 
-    # Return the complete menu with customer-facing fields only.
-    all_menu_queries = {
-        "all",
-        "all items",
-        "all menu items",
-        "menu",
-        "full menu",
-        "complete menu",
-        "show menu",
-        "entire menu",
+    # Normalize punctuation and spaces.
+    cleaned_query = re.sub(r"[^a-z0-9\s-]", " ", q)
+    cleaned_query = cleaned_query.replace("-", " ")
+    cleaned_query = " ".join(cleaned_query.split())
+
+    words = cleaned_query.split()
+
+    # Words that do not identify a food item.
+    ignored_words = {
+        "show", "me", "do", "you", "have", "are", "there",
+        "any", "the", "available", "items", "item", "please",
+        "what", "which", "is", "can", "i", "want", "to",
+        "see", "list", "display", "give", "tell", "all",
+        "ok", "okay", "food", "foods", "dishes", "dish",
+        "menu", "full", "complete", "entire",
     }
 
-    if q in all_menu_queries:
+    # Detect general menu requests without confusing categories.
+    menu_words = {
+        "menu", "items", "item", "food", "foods", "list",
+    }
+
+    asks_for_menu = (
+        bool(menu_words.intersection(words))
+        or cleaned_query in {
+            "all",
+            "show",
+            "show me",
+            "ok show me",
+            "okay show me",
+            "display menu",
+        }
+    )
+
+    asks_for_available = "available" in words
+
+    if asks_for_menu:
+        selected_items = [
+            item
+            for item in menu_items
+            if item.get("is_active", True)
+            and (
+                not asks_for_available
+                or item.get("stock_count", 0) > 0
+            )
+        ]
+
         display_menu = [
             {
                 "item_id": item["item_id"],
                 "item_name": item["item_name"],
-                "price": item["price"]
+                "price": item["price"],
             }
-            for item in menu_items
+            for item in selected_items
         ]
 
         return json.dumps(display_menu, ensure_ascii=False)
 
-    # Normalize natural-language queries.
-    ignored_words = {
-        "show", "me", "do", "you", "have", "are", "there",
-        "any", "the", "available", "items", "item", "please",
-    }
-
+    # Remove conversational words before searching.
     search_terms = [
-        word
-        for word in q.replace("-", " ").split()
+        word for word in words
         if word not in ignored_words
     ]
 
-    normalized_query = " ".join(search_terms)
-
-    if not normalized_query:
+    if not search_terms:
         return "Please provide a food name or category."
 
-    # 1. Exact food-name match has the highest priority.
+    normalized_query = " ".join(search_terms)
+
+    # 1. Exact food-name match.
     exact_name_matches = [
         item
         for item in menu_items
@@ -141,7 +171,7 @@ def search_menu(query: str) -> str:
             ensure_ascii=False,
         )
 
-    # 3. Partial matching: all search terms must match.
+    # 3. Partial food-name, category, and tag matching.
     matches = []
 
     for item in menu_items:
@@ -166,82 +196,69 @@ def search_menu(query: str) -> str:
 
 @tool
 def check_item_availability(item_name: str) -> str:
-    """Check whether an exact menu item is active and has stock available."""
-
-    if not item_name.strip():
-        return "Please provide a menu item name."
+    """Check whether a menu item is active and currently in stock."""
 
     item = _find_menu_item(item_name)
 
-    if item is None:
-        return "Item not found in the menu."
+    if not item:
+        return f"{item_name} was not found in the menu."
 
-    if not item.get("is_active", False):
-        return f"{item['item_name']} is not currently on the active menu."
+    if not item.get("is_active", True):
+        return f"{item_name} is currently unavailable."
 
     stock = item.get("stock_count", 0)
 
     if stock <= 0:
-        return f"{item['item_name']} is currently out of stock."
+        return f"{item_name} is out of stock."
 
-    return f"{item['item_name']} is available. Stock: {stock}."
+    return f"{item_name} is available. Current stock: {stock}."
 
 
 @tool
 def calculate_order_total(item_name: str, quantity: int) -> str:
-    """Calculate the subtotal for one menu item using its stored price."""
+    """Calculate an order subtotal using the current menu price and stock."""
 
     if not item_name.strip():
         return "Please provide a menu item name."
-
-    if isinstance(quantity, bool) or not isinstance(quantity, int):
-        return "Quantity must be a whole number."
 
     if quantity <= 0:
         return "Quantity must be greater than zero."
 
     item = _find_menu_item(item_name)
 
-    if item is None:
-        return "Item not found in the menu."
+    if not item:
+        return f"{item_name} was not found in the menu."
 
-    if not item.get("is_active", False):
-        return "This item is not currently active."
+    if not item.get("is_active", True):
+        return f"{item_name} is currently unavailable."
 
     stock = item.get("stock_count", 0)
 
     if quantity > stock:
-        return (
-            f"Only {stock} units of {item['item_name']} are available. "
-            "Please reduce the quantity."
-        )
+        return f"Sorry, only {stock} units of {item_name} are available."
 
-    # Python performs the calculation, not the LLM.
-    total = item["price"] * quantity
+    unit_price = float(item["price"])
+    subtotal = unit_price * quantity
 
-    return json.dumps(
-        {
-            "item_name": item["item_name"],
-            "quantity": quantity,
-            "unit_price": item["price"],
-            "subtotal": round(total, 2),
-            "currency": "INR",
-        },
-        ensure_ascii=False,
-    )
+    result = {
+        "item_name": item["item_name"],
+        "quantity": quantity,
+        "unit_price": unit_price,
+        "subtotal": round(subtotal, 2),
+        "currency": _menu_data().get("currency", "INR"),
+    }
+
+    return json.dumps(result, ensure_ascii=False)
 
 
 @tool
 def send_message(to: str, text: str) -> str:
-    """Demo message action. Requires human approval before execution."""
+    """Simulate sending a message. This is a demo-only operation."""
 
-    to = to.strip()
-    text = text.strip()
+    if not to.strip():
+        return "Please provide a recipient."
 
-    if not to:
-        return "Recipient name cannot be empty."
-
-    if not text:
-        return "Message text cannot be empty."
+    if not text.strip():
+        return "Please provide message text."
 
     return f"(demo) message to {to}: {text}"

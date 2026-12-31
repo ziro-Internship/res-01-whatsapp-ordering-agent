@@ -43,6 +43,7 @@ class OfflineLLM:
             )
 
         text = _last_human_text(messages)
+        normalized = text.lower().strip()
 
         # Detect demo message requests.
         sent = re.search(
@@ -71,9 +72,48 @@ class OfflineLLM:
 
             return _call("lookup_record", {"query": query})
 
-        # Detect menu search requests.
+        # Detect full menu and available-items questions.
+        full_menu_phrases = (
+            "show me the restaurant menu",
+            "show me the menu",
+            "display the menu",
+            "display menu",
+            "show restaurant menu",
+            "what is on the menu",
+            "what's on the menu",
+            "list the menu",
+            "restaurant menu",
+        )
+
+        available_items_phrases = (
+            "what items are available",
+            "which items are available",
+            "what food is available",
+            "which food is available",
+            "show available items",
+            "list available items",
+            "available items",
+            "available food",
+        )
+
+        if (
+            normalized in full_menu_phrases
+            or re.search(r"\b(show|display|list)\b.*\b(menu|dishes)\b", normalized)
+        ):
+            return _call("search_menu", {"query": text})
+
+        if (
+            normalized in available_items_phrases
+            or re.search(
+                r"\b(what|which|show|list)\b.*\b(items|food|dishes)\b.*\bavailable\b",
+                normalized,
+            )
+        ):
+            return _call("search_menu", {"query": text})
+
+        # Detect ordinary menu search requests.
         menu_search = re.search(
-            r"\b(?:search\s+menu|search|menu)\s+(.+)",
+            r"\bsearch\s+menu\s+(.+)",
             text,
             re.I,
         )
@@ -135,32 +175,33 @@ def _last_human_text(messages) -> str:
 def _structured_response(text: str) -> dict:
     """Build a structured response for the offline testing model."""
 
-    patterns = [
-        (r"\b(send|message)\b", "send_message", True),
-        (r"\b(find|look up)\b", "lookup_record", False),
-        (r"\b(search|menu)\b", "search_menu", False),
-        (
-            r"\b(check availability|available|stock)\b",
-            "check_item_availability",
-            False,
-        ),
-        (
-            r"\b(calculate|subtotal|total)\b",
-            "calculate_order_total",
-            False,
-        ),
-    ]
+    normalized = text.lower().strip()
 
-    for pattern, tool_name, requires_approval in patterns:
-        if re.search(pattern, text, re.I):
-            return {
-                "intent": tool_name,
-                "message": f"Request identified: {tool_name}.",
-                "requires_approval": requires_approval,
-                "tool_name": tool_name,
-            }
+    if re.search(r"\b(send|message)\b", text, re.I):
+        tool_name = "send_message"
+        requires_approval = True
 
-    if re.search(r"\b(hello|hi|hey)\b", text, re.I):
+    elif re.search(r"\b(find|look up)\b", text, re.I):
+        tool_name = "lookup_record"
+        requires_approval = False
+
+    elif (
+        "menu" in normalized
+        or "available items" in normalized
+        or "items are available" in normalized
+    ):
+        tool_name = "search_menu"
+        requires_approval = False
+
+    elif re.search(r"\b(check availability|available|stock)\b", text, re.I):
+        tool_name = "check_item_availability"
+        requires_approval = False
+
+    elif re.search(r"\b(calculate|subtotal|total)\b", text, re.I):
+        tool_name = "calculate_order_total"
+        requires_approval = False
+
+    elif re.search(r"\b(hello|hi|hey)\b", text, re.I):
         return {
             "intent": "greeting",
             "message": "Hello! How can I help with your restaurant order?",
@@ -168,11 +209,19 @@ def _structured_response(text: str) -> dict:
             "tool_name": None,
         }
 
+    else:
+        return {
+            "intent": "general_question",
+            "message": "I can help with restaurant-related questions.",
+            "requires_approval": False,
+            "tool_name": None,
+        }
+
     return {
-        "intent": "general_question",
-        "message": "I can help with restaurant-related questions.",
-        "requires_approval": False,
-        "tool_name": None,
+        "intent": tool_name,
+        "message": f"Request identified: {tool_name}.",
+        "requires_approval": requires_approval,
+        "tool_name": tool_name,
     }
 
 
